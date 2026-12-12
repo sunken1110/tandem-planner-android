@@ -71,6 +71,9 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -110,6 +113,24 @@ import kotlin.time.Duration.Companion.milliseconds
  * deleted item's undo window ends, so "되돌리기" never shows when it can't work.
  */
 private val TOAST_VISIBLE = SharedChecklists.UNDO_WINDOW - 500.milliseconds
+
+/**
+ * Keeps the sheet from bobbing when a list inside it is flung against its end.
+ *
+ * The list hands any fling speed it can't use to the sheet, and the sheet always
+ * "settles" with it: a spring from the open position back to the same position,
+ * started at that speed. An upward fling therefore lifts the whole sheet above
+ * its resting place and lets it fall back, on every fling at the bottom of a list.
+ *
+ * Only leftover *upward* speed is taken here. At that point the sheet is already
+ * fully open (if it were lower, it would have taken the fling before the list),
+ * so there is nothing for it to do. Downward speed still reaches the sheet, so a
+ * quick flick down at the top of a list keeps closing it.
+ */
+private val KeepSheetStillAtListEnd = object : NestedScrollConnection {
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+        if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
+}
 
 /**
  * The shared checklists, in a bottom sheet: first all lists (the hub), then one
@@ -201,6 +222,7 @@ fun ChecklistSheet(
                 .fillMaxWidth()
                 .fillMaxHeight(0.9f)
                 .imePadding()
+                .nestedScroll(KeepSheetStillAtListEnd)
         ) {
             AnimatedContent(
                 targetState = open?.id,
