@@ -111,6 +111,7 @@ tandemplanner/
    - 스와이프 삭제는 끝나는 애니메이션이 화면의 프레임 시계를 써야 해서 **부모 목록의 scope**에서 실행한다. 실제 삭제는 `deleteItemLater`(SharedChecklists)가 맡는다.
 7. "보는 중" 신호는 `LifecycleStartEffect`로 앱이 백그라운드로 가면 멈춘다.
 8. 접근성: 기호 버튼은 `GlyphButton`으로 설명을 붙인다. 오도미터, 연 카드, 배지는 `clearAndSetSemantics`로 한 문장만 읽게 한다.
+9. **`ModalBottomSheet` 안의 스크롤 목록**: 목록을 끝까지 튕기면(fling) 남은 속도를 시트가 받는다(M3 1.4.0). 시트는 이미 열린 위치에 있어도 그 속도로 스프링 애니메이션을 돌려서, 시트 전체가 위아래로 출렁인다. 체크리스트 시트는 `KeepSheetStillAtListEnd`(`ChecklistSheet.kt`)가 남은 속도를 먼저 가져간다. 다른 시트에 스크롤 목록을 넣을 때도 같은 처리가 필요하다(`EventEditorSheet`는 아직 안 했다).
 
 ## 5. 3.1 리뷰 패치에서 바꾼 것 (검증 대상)
 

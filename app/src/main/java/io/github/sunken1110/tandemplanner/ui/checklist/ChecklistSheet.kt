@@ -73,10 +73,10 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.compose.ui.semantics.semantics
@@ -122,14 +122,17 @@ private val TOAST_VISIBLE = SharedChecklists.UNDO_WINDOW - 500.milliseconds
  * started at that speed. An upward fling therefore lifts the whole sheet above
  * its resting place and lets it fall back, on every fling at the bottom of a list.
  *
- * Only leftover *upward* speed is taken here. At that point the sheet is already
- * fully open (if it were lower, it would have taken the fling before the list),
- * so there is nothing for it to do. Downward speed still reaches the sheet, so a
- * quick flick down at the top of a list keeps closing it.
+ * The same happens downward when a fling carries the list back to its top.
+ *
+ * - Leftover upward speed is always taken: the sheet is fully open by then (if it
+ *   were lower, it would have taken the fling before the list).
+ * - Leftover downward speed is taken only when the list itself moved during the
+ *   fling, i.e. it was flung into its top. A flick down on a list already at its
+ *   top moves the sheet instead, so that speed still reaches it and closes it.
  */
 private val KeepSheetStillAtListEnd = object : NestedScrollConnection {
     override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-        if (available.y < 0f) Velocity(0f, available.y) else Velocity.Zero
+        if (available.y < 0f || consumed.y != 0f) Velocity(0f, available.y) else Velocity.Zero
 }
 
 /**
