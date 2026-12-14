@@ -25,8 +25,8 @@ android {
         applicationId = "io.github.sunken1110.tandemplanner"
         minSdk = 31
         targetSdk = 37
-        versionCode = 9
-        versionName = "3.1.1"
+        versionCode = 10
+        versionName = "3.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
