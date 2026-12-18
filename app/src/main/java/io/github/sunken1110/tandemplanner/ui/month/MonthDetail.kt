@@ -61,7 +61,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -825,14 +824,12 @@ private fun DayNumber(
     day: Int,
     color: Color,
     isPast: Boolean,
-    todayBadge: Color?,
-    modifier: Modifier = Modifier,
-    badgeSize: Dp = 16.dp
+    todayBadge: Color?
 ) {
     if (todayBadge != null) {
         Box(
-            modifier
-                .size(badgeSize)
+            Modifier
+                .size(16.dp)
                 .background(todayBadge, CircleShape),
             contentAlignment = Alignment.Center
         ) {
@@ -845,7 +842,7 @@ private fun DayNumber(
             lineHeight = 10.sp,
             fontWeight = FontWeight.Medium,
             color = color,
-            modifier = modifier
+            modifier = Modifier
                 .padding(start = 1.dp, top = 1.dp)
                 .then(
                     if (isPast) Modifier.background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(3.dp))

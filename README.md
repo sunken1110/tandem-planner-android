@@ -283,7 +283,8 @@ Holidays are listed per year in `model/Holidays.kt` (`COVERED_YEARS`). Add the n
    ```
    Debug, release and benchmark builds are then all signed with this key, so **Run** installs over a released APK and keeps the account and its data. Without these entries, builds fall back to the debug key.
 3. Before each release, bump `versionCode` (required) and `versionName` in `app/build.gradle.kts`.
-4. **Build → Build App Bundle(s) / APK(s) → Build APK(s)** (release variant).
+4. **Build → Generate Signed App Bundle or APK…** → **APK** → choose the same keystore and key as in `local.properties` → build variant **release** → **Create**. The APK is written to `app/release/app-release.apk`.
+   (**Build → Build App Bundle(s) / APK(s) → Build APK(s)** with the release variant also gives an APK signed with the same key, since release builds are already signed with the key from `local.properties`; it is written to `app/build/outputs/apk/release/app-release.apk` instead.)
 
 The keystore, APKs and build outputs are excluded via `.gitignore`.
 
