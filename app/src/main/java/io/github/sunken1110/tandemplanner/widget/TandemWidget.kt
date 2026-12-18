@@ -124,19 +124,18 @@ open class TandemWidget : GlanceAppWidget() {
             val stamp = (LocalState.current as? Preferences)?.get(RefreshStamp) ?: 0L
             val state = remember(stamp) { WidgetStore.load(ctx) }
             val style = remember(stamp) { WidgetStyleStore.load(ctx, appWidgetId) }
-            // Decoded once per saved photo and kept (WidgetStyleStore.loadPhoto): every
-            // refresh draws the widget from scratch, so remember{} alone wouldn't keep it.
-            val source = if (style.background == WidgetBackground.PHOTO) {
-                WidgetStyleStore.loadPhoto(ctx, appWidgetId, style.photoStamp)
-            } else null
             // Cut to the shape being drawn (each orientation, or a foldable's screens,
             // is drawn at its own exact size), around the chosen spot, and no larger
-            // in pixels than the widget itself.
+            // in pixels than the widget itself. The cut-out is kept
+            // (WidgetStyleStore.croppedPhoto): every refresh draws the widget from
+            // scratch, so remember{} alone wouldn't keep it.
             val size = LocalSize.current
             val aspect = size.width.value / size.height.value.coerceAtLeast(1f)
             val maxSide = (maxOf(size.width.value, size.height.value) * ctx.resources.displayMetrics.density)
                 .toInt().coerceIn(MIN_PHOTO_PX, MAX_PHOTO_PX)
-            val photo = source?.let { runCatching { PhotoCrop.crop(it, aspect, style, maxSide) }.getOrNull() }
+            val photo = if (style.background == WidgetBackground.PHOTO) {
+                WidgetStyleStore.croppedPhoto(ctx, appWidgetId, style, aspect, maxSide)
+            } else null
             WidgetContent(state, style, photo, LocalDate.now(), LocalTime.now())
             // Tell the settings screen this refresh has been drawn.
             SideEffect { WidgetStyleStore.markRendered(ctx, appWidgetId, stamp) }

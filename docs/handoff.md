@@ -94,7 +94,7 @@ tandemplanner/
   - Glance Text는 제목이 잘리지 않을 때(BoringLayout)와 "…"로 잘릴 때(StaticLayout) 한글 높이가 약 1.5dp 달랐다.
   - 고정 칸, 위쪽 고정, LRM 문자 모두 실패해서 이 방법으로 해결했다.
 - 위젯 그리기는 `WidgetUpdater`의 `Mutex`로 한 번에 하나만 실행한다. `render()`는 그릴 때마다 1시간 주기 작업을 다시 등록한다.
-- 사진 배경은 실제 `LocalSize` 비율로 자르고, 160–640px로 제한한다. LruCache 16MB(키 `"$id:$stamp"`)에 보관하고, 위젯이 삭제되면 캐시를 비운다.
+- 사진 배경은 실제 `LocalSize` 비율로 자르고, 160–640px로 제한한다. 원본 사진이 아니라 잘라낸 사진(최대 640px)을 LruCache 16MB(`WidgetStyleStore.croppedPhoto`, 키 `"$id:$stamp:$focusX:$focusY:$zoom|$aspect:$maxSide"`)에 보관한다. 위젯 하나가 보통 세로·가로 2개를 차지해 사진 위젯 약 5개분이다. 초점·확대가 바뀌거나 사진을 새로 고르거나 위젯이 삭제되면 그 위젯의 예전 항목을 지운다. 설정 화면 미리보기는 원본이 필요해 캐시 없이 파일을 직접 읽는다(`loadPhoto`).
 
 ## 4. 알려진 함정 (다시 밟지 말 것)
 
