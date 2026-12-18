@@ -231,10 +231,19 @@ object WidgetStyleStore {
      * of decoding and cutting the file again each time. The key holds everything the
      * cut depends on: a new photo (new stamp), a new shape or size, or a moved focus
      * gets its own entry, so an old cut-out is never shown.
+     *
+     * Each widget usually has one entry per size it's drawn at (portrait and landscape).
      */
     fun croppedPhoto(context: Context, appWidgetId: Int, style: WidgetStyle, aspect: Float, maxSide: Int): Bitmap? {
-        val key = "$appWidgetId:${style.photoStamp}:$aspect:$maxSide:${style.focusX}:${style.focusY}:${style.zoom}"
+        // The photo and the chosen part first, then the size: entries of this widget
+        // that don't share this prefix can never be drawn again.
+        val prefix = "$appWidgetId:${style.photoStamp}:${style.focusX}:${style.focusY}:${style.zoom}|"
+        val key = "$prefix$aspect:$maxSide"
         photoCache.get(key)?.let { return it }
+        // After a new focus or zoom, free the old cut-outs so they don't push out other widgets'.
+        photoCache.snapshot().keys
+            .filter { it.startsWith("$appWidgetId:") && !it.startsWith(prefix) }
+            .forEach { photoCache.remove(it) }
         val source = loadPhoto(context, appWidgetId) ?: return null
         val cropped = runCatching { PhotoCrop.crop(source, aspect, style, maxSide) }.getOrNull() ?: return null
         photoCache.put(key, cropped)
@@ -246,8 +255,12 @@ object WidgetStyleStore {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
 
-    /** A cut-out is at most 640 px on its long side (about 1.6 MB), so this holds about five. */
-    private const val PHOTO_CACHE_BYTES = 8 * 1024 * 1024
+    /**
+     * A cut-out is at most 640 px on its long side (about 1.6 MB), and a widget
+     * usually needs two (portrait and landscape), so this holds about five photo
+     * widgets. Smaller, and three large widgets could evict each other on every redraw.
+     */
+    private const val PHOTO_CACHE_BYTES = 16 * 1024 * 1024
 
     /** Decodes a picked image at most [MAX_PHOTO_SIDE] px on its long side, upright. */
     fun decodeScaled(context: Context, uri: Uri): Bitmap? = runCatching {
