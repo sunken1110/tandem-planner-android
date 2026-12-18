@@ -155,7 +155,7 @@ private fun SettingsScreen(
     LaunchedEffect(Unit) {
         if (initial.background == WidgetBackground.PHOTO) {
             val saved = withContext(Dispatchers.IO) {
-                WidgetStyleStore.loadPhoto(context, appWidgetId, initial.photoStamp)
+                WidgetStyleStore.loadPhoto(context, appWidgetId)
             }
             // A photo picked while this was loading wins.
             if (preview == null) preview = saved

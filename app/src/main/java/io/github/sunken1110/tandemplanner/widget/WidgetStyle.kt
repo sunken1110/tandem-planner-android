@@ -168,6 +168,11 @@ object WidgetStyleStore {
             remove("zoom_$appWidgetId")
         }
         photoFile(context, appWidgetId).delete()
+        forgetPhotos(appWidgetId)
+    }
+
+    /** Drops every cached cut-out of this widget's photo. */
+    private fun forgetPhotos(appWidgetId: Int) {
         photoCache.snapshot().keys.filter { it.startsWith("$appWidgetId:") }.forEach { photoCache.remove(it) }
     }
 
@@ -194,6 +199,8 @@ object WidgetStyleStore {
         photoFile(context, appWidgetId).outputStream().use { out ->
             bitmap.compress(Bitmap.CompressFormat.JPEG, 88, out)
         }
+        // Cut-outs of the old photo can't be drawn again (the stamp changes), so free them now.
+        forgetPhotos(appWidgetId)
         System.currentTimeMillis()
     }.getOrNull()
 
@@ -208,29 +215,39 @@ object WidgetStyleStore {
     }
 
     /**
-     * The widget's saved photo ([stamp] = [WidgetStyle.photoStamp]), or null.
-     *
-     * Every refresh draws the widget from scratch, so the decoded photo is kept here
-     * (a few MB each) instead of reading the file again each time. A new photo has a
-     * new stamp, so it's never mixed up with the old one.
+     * The widget's whole saved photo, or null. Not cached: only the settings screen
+     * needs the full photo (for its preview), so call this off the main thread.
      */
-    fun loadPhoto(context: Context, appWidgetId: Int, stamp: Long): Bitmap? {
-        val key = "$appWidgetId:$stamp"
-        photoCache.get(key)?.let { return it }
+    fun loadPhoto(context: Context, appWidgetId: Int): Bitmap? {
         val file = photoFile(context, appWidgetId)
         if (!file.exists()) return null
-        val bitmap = runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull() ?: return null
-        photoCache.put(key, bitmap)
-        return bitmap
+        return runCatching { BitmapFactory.decodeFile(file.path) }.getOrNull()
     }
 
-    /** Decoded photos, up to [PHOTO_CACHE_BYTES] in all; the least recently used goes first. */
+    /**
+     * The part of the widget's photo it draws ([PhotoCrop.crop]), or null.
+     *
+     * Every refresh draws the widget from scratch, so the cut-out is kept here instead
+     * of decoding and cutting the file again each time. The key holds everything the
+     * cut depends on: a new photo (new stamp), a new shape or size, or a moved focus
+     * gets its own entry, so an old cut-out is never shown.
+     */
+    fun croppedPhoto(context: Context, appWidgetId: Int, style: WidgetStyle, aspect: Float, maxSide: Int): Bitmap? {
+        val key = "$appWidgetId:${style.photoStamp}:$aspect:$maxSide:${style.focusX}:${style.focusY}:${style.zoom}"
+        photoCache.get(key)?.let { return it }
+        val source = loadPhoto(context, appWidgetId) ?: return null
+        val cropped = runCatching { PhotoCrop.crop(source, aspect, style, maxSide) }.getOrNull() ?: return null
+        photoCache.put(key, cropped)
+        return cropped
+    }
+
+    /** Cut-outs the widgets draw, up to [PHOTO_CACHE_BYTES] in all; the least recently used goes first. */
     private val photoCache = object : LruCache<String, Bitmap>(PHOTO_CACHE_BYTES) {
         override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
     }
 
-    /** About two saved photos at full size. */
-    private const val PHOTO_CACHE_BYTES = 16 * 1024 * 1024
+    /** A cut-out is at most 640 px on its long side (about 1.6 MB), so this holds about five. */
+    private const val PHOTO_CACHE_BYTES = 8 * 1024 * 1024
 
     /** Decodes a picked image at most [MAX_PHOTO_SIDE] px on its long side, upright. */
     fun decodeScaled(context: Context, uri: Uri): Bitmap? = runCatching {
