@@ -25,7 +25,8 @@ tandemplanner/
 ├─ ui/checklist/          ChecklistButton, ChecklistSheet(목록·일정 연결 달력), ChecklistDetail(항목), ChecklistEffects
 ├─ ui/common/             DayCell, MonthGrid, MiniMonthPicker(일정 편집·체크리스트 연결이 함께 쓰는 작은 날짜 달력), EventMarks, CalendarLabels(koreanDayLabel), TimeFormat, WheelPicker, GlyphButton, Members, YearPaint
 ├─ ui/effects/            Haptics, IntroOverlay, ReduceMotion, SeasonParticles
-├─ ui/quickadd/, setup/, share/, theme/
+├─ ui/settings/           SettingsButton(오른쪽 위 버튼), SettingsDialog(화면 테마)
+├─ ui/quickadd/, setup/, share/, theme/(ThemeChoice: 라이트/다크 선택)
 └─ widget/                TandemWidget(Glance), WidgetStore, WidgetStyle(배경·사진), WidgetUpdater, WidgetRefreshWorker, WidgetConfigActivity
 ```
 
@@ -79,6 +80,13 @@ tandemplanner/
 - 삭제는 4초 안에 "되돌리기"할 수 있다(`UNDO_WINDOW`). "보는 중" 표시는 20초마다 신호를 보내고, 60초 안의 신호만 유효하다.
   - 시트 아래 토스트는 **3.5초**(`TOAST_VISIBLE = UNDO_WINDOW - 500ms`)만 보인다. 되돌리기 시간이 끝나기 조금 전에 사라지게 해서, 눌러도 안 되는 "되돌리기" 버튼이 보이지 않게 한다. 모든 시트 토스트(체크 해제 되돌리기, 완료 알림 등)에 같이 적용된다.
 - 마지막 항목을 **체크로** 끝냈을 때만 계절 모양 꽃가루가 터진다. 삭제로 끝났거나 되돌리기로 항목이 돌아온 경우는 제외한다.
+
+### 화면 테마 (이슈 #21)
+- 설정 창에서 시스템 / 라이트 / 다크를 고른다. 이 폰에만 저장된다. 공유와 상관없는 개인 설정이라 공유 창이 아니라 새 설정 창에 두었다.
+- `UiModeManager.setApplicationNightMode()`를 쓴다. Android가 앱 전체에 적용하고 기억하므로 `isSystemInDarkTheme()`이 그대로 따라온다. 앱별 값을 읽는 API는 없어서, 선택 표시용 사본을 prefs `"theme"/"choice"`에 둔다. "시스템"은 `MODE_NIGHT_AUTO`인데, 앱별 설정에서는 시간대 자동 전환이 아니라 "앱 자체 선택 없음"이다(AOSP `UiModeManagerService`에서 확인).
+- `MainActivity`는 `configChanges="uiMode"`라서 라이트/다크가 바뀌어도 **다시 만들어지지 않는다.** 그래야 설정 창과 입력이 유지되고 연 채우기 애니메이션이 다시 돌지 않는다. 대신 `remember`로 만든 색·브러시는 다크 여부를 키로 넣어야 바로 바뀐다.
+- **위젯은 앱 테마가 아니라 폰 설정을 따른다.** 배경화면·다른 위젯과 밝기를 맞추려는 것이다. 위젯 설정 화면의 미리보기도 `isPhoneDark()`로 폰 설정을 따른다. 폰이 시간 예약으로 다크를 바꾸면 지금 상태를 알 수 없어 앱의 모습으로 대신한다. 절전 모드가 강제로 켠 다크도 알 수 없다.
+- 알려진 한계: 시트(`ModalBottomSheet`)가 열린 채로 폰의 다크 모드가 바뀌면, 시트를 닫을 때까지 상태 표시줄 아이콘 색이 예전 그대로다. 시트는 자기 창을 만들 때만 아이콘 색을 정한다(M3 1.4.0).
 
 ### 위젯 (Glance)
 - 위젯은 1×1 타일, 2×1 카드, 2×2 이상 목록 세 가지이고, 모두 크기를 조절할 수 있다.

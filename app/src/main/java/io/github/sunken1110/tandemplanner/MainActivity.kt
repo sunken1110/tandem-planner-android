@@ -79,6 +79,9 @@ class MainActivity : ComponentActivity() {
                 .start()
         }
 
+        // Also updates the system bar icons whenever light/dark changes. The manifest keeps
+        // this Activity alive then (configChanges="uiMode"), so the open dialog, unsaved
+        // input and the year fill stay as they are; Compose redraws in the new colors.
         enableEdgeToEdge()
 
         // Opened from the widget: go straight to the requested day (no intro image).
