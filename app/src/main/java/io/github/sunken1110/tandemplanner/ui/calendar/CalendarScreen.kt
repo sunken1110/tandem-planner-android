@@ -94,6 +94,7 @@ import io.github.sunken1110.tandemplanner.ui.effects.rememberHaptics
 import io.github.sunken1110.tandemplanner.ui.editor.EventEditorSheet
 import io.github.sunken1110.tandemplanner.ui.month.MonthDetail
 import io.github.sunken1110.tandemplanner.ui.quickadd.QuickAddBar
+import io.github.sunken1110.tandemplanner.ui.settings.SettingsDialog
 import io.github.sunken1110.tandemplanner.ui.share.ShareDialog
 import io.github.sunken1110.tandemplanner.ui.share.SharedBar
 import io.github.sunken1110.tandemplanner.ui.year.SeasonBanner
@@ -231,6 +232,8 @@ fun CalendarScreen(
         calendar.justCreated = false
         calendar.justRecovered = false
     }
+
+    var showSettings by rememberSaveable { mutableStateOf(false) }
 
     // null = year overview, 1..12 = expanded month.
     var selectedMonth by rememberSaveable { mutableStateOf<Int?>(null) }
@@ -438,6 +441,10 @@ fun CalendarScreen(
                 onClick = {
                     haptics.tap()
                     showShare = true
+                },
+                onSettings = {
+                    haptics.tap()
+                    showSettings = true
                 }
             )
             Spacer(Modifier.height(10.dp))
@@ -703,6 +710,10 @@ fun CalendarScreen(
 
     if (showShare) {
         ShareDialog(calendar = calendar, onDismiss = { showShare = false })
+    }
+
+    if (showSettings) {
+        SettingsDialog(onDismiss = { showSettings = false })
     }
 
     quickDraft?.let { draft ->

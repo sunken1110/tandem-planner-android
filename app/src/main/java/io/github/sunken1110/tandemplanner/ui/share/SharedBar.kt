@@ -3,6 +3,7 @@ package io.github.sunken1110.tandemplanner.ui.share
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -20,12 +21,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.sunken1110.tandemplanner.data.SharedCalendar
 import io.github.sunken1110.tandemplanner.ui.common.MemberDot
 import io.github.sunken1110.tandemplanner.ui.common.colorOf
 import io.github.sunken1110.tandemplanner.ui.common.memberLabel
+import io.github.sunken1110.tandemplanner.ui.settings.SettingsButton
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -33,38 +36,46 @@ import kotlin.time.Duration.Companion.milliseconds
 private val STATUS_DEBOUNCE = 2_000.milliseconds
 
 /**
- * Top bar of the calendar: members (color dot + name) on the left and a sync
- * status pill on the right. Tapping the members chip opens the share dialog.
+ * Top bar of the calendar: members (color dot + name) on the left, a sync status
+ * pill and the settings button on the right. Tapping the members chip opens the
+ * share dialog.
  */
 @Composable
-fun SharedBar(calendar: SharedCalendar, onClick: () -> Unit) {
+fun SharedBar(calendar: SharedCalendar, onClick: () -> Unit, onSettings: () -> Unit) {
     val pill = Modifier
         .clip(RoundedCornerShape(50))
         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f))
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        Row(
-            pill
-                .clickable(onClick = onClick)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val members = calendar.members
-            if (members.isEmpty()) {
-                Text("공동 달력", fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
-            members.forEachIndexed { i, uid ->
-                if (i > 0) Text("  ·  ", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                MemberDot(color = calendar.colorOf(uid), size = 8.dp)
-                Spacer(Modifier.width(5.dp))
-                Text(calendar.memberLabel(uid), fontSize = 13.sp, fontWeight = FontWeight.Medium)
-            }
-            if (members.size == 1) {
-                Text("  ·  초대하기", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+        // Takes the free width, so long names are cut short instead of pushing the button out.
+        Box(Modifier.weight(1f)) {
+            Row(
+                pill
+                    .clickable(onClick = onClick)
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val members = calendar.members
+                if (members.isEmpty()) {
+                    Text("공동 달력", fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                }
+                members.forEachIndexed { i, uid ->
+                    if (i > 0) Text("  ·  ", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    MemberDot(color = calendar.colorOf(uid), size = 8.dp)
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        calendar.memberLabel(uid),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (members.size == 1) {
+                    Text("  ·  초대하기", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
+                }
             }
         }
-
-        Spacer(Modifier.weight(1f))
 
         var showStatus by remember { mutableStateOf(false) }
         val busy = calendar.offline || calendar.pendingWrites
@@ -80,5 +91,7 @@ fun SharedBar(calendar: SharedCalendar, onClick: () -> Unit) {
                 modifier = pill.padding(horizontal = 10.dp, vertical = 5.dp)
             )
         }
+        Spacer(Modifier.width(8.dp))
+        SettingsButton(onClick = onSettings)
     }
 }

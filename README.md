@@ -83,6 +83,7 @@
 ### Polish
 - Ambient seasonal particles: petals, light bubbles, falling leaves, snow. They follow the season of the month you open.
 - Today's cell has a periodic shimmer; in dark mode, filled cells get a soft glow.
+- **Light or dark**: the app follows the phone, or stays light or dark by its own setting (the button at the top right → "설정"). Kept on the phone only, so each member picks their own; widgets always follow the phone.
 - Haptic feedback for taps, saves and invalid input.
 - A system splash screen hands off to an optional full-screen intro image (skipped when opened from a widget).
 
@@ -153,7 +154,7 @@ app/src/main/java/io/github/sunken1110/tandemplanner/
 │   ├─ WidgetRefreshWorker.kt   # WorkManager job behind those refreshes
 │   └─ WidgetConfigActivity.kt  # Background settings screen with photo crop
 └─ ui/
-    ├─ theme/               # Material theme + calendar/member colors
+    ├─ theme/               # Material theme, calendar/member colors, light/dark choice
     ├─ common/              # DayCell, MonthGrid, MiniMonthPicker (small date-picking calendar), EventMarks (chips, D-day badge), WheelPicker, YearPaint, GlyphButton, time/member helpers
     ├─ editor/              # Event editor bottom sheet, time wheel, inline date picker
     ├─ quickadd/            # Floating natural-language input with live preview
@@ -163,6 +164,7 @@ app/src/main/java/io/github/sunken1110/tandemplanner/
     ├─ year/                # Year header (progress, D-day card), year switcher, 12-month grid
     ├─ month/               # Month view, multi-day bands, event row, selection ring
     ├─ setup/               # Create / join / recover a shared calendar
+    ├─ settings/            # Settings button and dialog (light/dark theme)
     └─ share/               # Member bar and share dialog (room code, recovery code)
 ```
 

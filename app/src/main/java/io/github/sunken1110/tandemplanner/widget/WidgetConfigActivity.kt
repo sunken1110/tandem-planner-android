@@ -74,6 +74,7 @@ import io.github.sunken1110.tandemplanner.ui.common.ddayBadgeColors
 import io.github.sunken1110.tandemplanner.ui.common.ddayStepOf
 import io.github.sunken1110.tandemplanner.ui.common.ddayText
 import io.github.sunken1110.tandemplanner.ui.theme.TandemPlannerTheme
+import io.github.sunken1110.tandemplanner.ui.theme.isPhoneDark
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -435,7 +436,8 @@ private fun WidgetPreview(
     onTransform: ((pan: Offset, zoomChange: Float, frameWidth: Float) -> Unit)?
 ) {
     val context = LocalContext.current
-    val dark = isSystemInDarkTheme()
+    // The home screen draws the widget in the phone's mode, not in the app's own.
+    val dark = isPhoneDark(context, appDark = isSystemInDarkTheme())
     val today = LocalDate.now()
     val season = Season.of(today.monthValue)
     val item = remember {
