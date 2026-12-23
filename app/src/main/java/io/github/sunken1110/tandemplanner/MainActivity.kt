@@ -2,7 +2,6 @@ package io.github.sunken1110.tandemplanner
 
 import android.annotation.SuppressLint
 import android.content.Intent
-import android.content.res.Configuration
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -58,17 +57,6 @@ class MainActivity : ComponentActivity() {
         launchRequest = intent.toLaunchRequest()
     }
 
-    /**
-     * The light/dark mode changed (the setting in the app, or the phone's own). The
-     * manifest handles `uiMode` here instead of recreating the Activity, so the open
-     * dialog, unsaved input and the year fill stay as they are: Compose redraws in the
-     * new colors by itself, and only the system bar icons need setting again.
-     */
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        enableEdgeToEdge()
-    }
-
     private fun Intent.toLaunchRequest(): LaunchRequest? {
         val date = getStringExtra(WidgetExtras.DATE)?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
         val quickAdd = getBooleanExtra(WidgetExtras.QUICK_ADD, false)
@@ -91,6 +79,9 @@ class MainActivity : ComponentActivity() {
                 .start()
         }
 
+        // Also updates the system bar icons whenever light/dark changes. The manifest keeps
+        // this Activity alive then (configChanges="uiMode"), so the open dialog, unsaved
+        // input and the year fill stay as they are; Compose redraws in the new colors.
         enableEdgeToEdge()
 
         // Opened from the widget: go straight to the requested day (no intro image).

@@ -42,7 +42,8 @@ enum class ThemeChoice(private val nightMode: Int) {
  *
  * With 라이트 or 다크 chosen, the app only sees its own mode, so the phone's setting
  * is asked for. When that runs on a schedule, Android doesn't tell an app which
- * side it is on right now; [appDark] is the fallback then.
+ * side it is on right now; [appDark] is the fallback then. Dark mode forced by the
+ * battery saver isn't seen either.
  */
 fun isPhoneDark(context: Context, appDark: Boolean): Boolean {
     if (ThemeChoice.current(context) == ThemeChoice.SYSTEM) return appDark

@@ -3,7 +3,7 @@ package io.github.sunken1110.tandemplanner.ui.share
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
@@ -47,8 +47,13 @@ fun SharedBar(calendar: SharedCalendar, onClick: () -> Unit, onSettings: () -> U
         .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.75f))
 
     Row(verticalAlignment = Alignment.CenterVertically) {
-        // Takes the free width, so long names are cut short instead of pushing the button out.
-        Box(Modifier.weight(1f)) {
+        // Everything but the settings button shares the free width, so the button always fits.
+        Row(
+            Modifier.weight(1f),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Measured before the status pill (which has a weight), so the names come first.
             Row(
                 pill
                     .clickable(onClick = onClick)
@@ -68,28 +73,35 @@ fun SharedBar(calendar: SharedCalendar, onClick: () -> Unit, onSettings: () -> U
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        // An equal share at most, so one long name can't hide the other.
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
                 if (members.size == 1) {
                     Text("  ·  초대하기", fontSize = 13.sp, color = MaterialTheme.colorScheme.primary)
                 }
             }
-        }
 
-        var showStatus by remember { mutableStateOf(false) }
-        val busy = calendar.offline || calendar.pendingWrites
-        LaunchedEffect(busy) {
-            if (busy) delay(STATUS_DEBOUNCE)
-            showStatus = busy
-        }
-        AnimatedVisibility(visible = showStatus) {
-            Text(
-                if (calendar.offline) "오프라인 · 연결되면 자동 저장" else "저장 중…",
-                fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = pill.padding(horizontal = 10.dp, vertical = 5.dp)
-            )
+            var showStatus by remember { mutableStateOf(false) }
+            val busy = calendar.offline || calendar.pendingWrites
+            LaunchedEffect(busy) {
+                if (busy) delay(STATUS_DEBOUNCE)
+                showStatus = busy
+            }
+            AnimatedVisibility(visible = showStatus, modifier = Modifier.weight(1f, fill = false)) {
+                Text(
+                    if (calendar.offline) "오프라인 · 연결되면 자동 저장" else "저장 중…",
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .padding(start = 8.dp)
+                        .then(pill)
+                        .padding(horizontal = 10.dp, vertical = 5.dp)
+                )
+            }
         }
         Spacer(Modifier.width(8.dp))
         SettingsButton(onClick = onSettings)
