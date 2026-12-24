@@ -583,7 +583,10 @@ fun CalendarScreen(
                             onPrev = { goTo(prevMonth) },
                             onNext = { goTo(nextMonth) },
                             hasPrev = prevMonth.year in shownYears,
-                            hasNext = nextMonth.year in shownYears
+                            hasNext = nextMonth.year in shownYears,
+                            years = shownYears,
+                            onPickMonth = { goTo(it) },
+                            quickAddFocus = quickAddFocus
                         )
                     }
                 }

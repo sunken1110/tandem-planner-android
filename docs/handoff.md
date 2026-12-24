@@ -20,7 +20,7 @@ tandemplanner/
 ├─ data/                  Event, EventDraft, SharedCalendar(Firebase), Checklist(SharedChecklists)
 ├─ ui/calendar/           CalendarScreen: 전체 조립
 ├─ ui/year/               YearGrid, YearHeader(지남/남음 토글과 오도미터), YearSwitcher("‹ 2026년 ›" 연도 이동)
-├─ ui/month/              MonthDetail, MonthBands(여러 날 띠), EventRow(체크리스트 칩), SelectionRing
+├─ ui/month/              MonthDetail, MonthBands(여러 날 띠), EventRow(체크리스트 칩), SelectionRing, MonthTitlePicker("12월 ▾"를 눌러 달을 바로 고르는 팝업)
 ├─ ui/editor/             EventEditorSheet, TimeWheel, InlineDatePicker(날짜를 누르면 펼쳐지는 달력)
 ├─ ui/checklist/          ChecklistButton, ChecklistSheet(목록·일정 연결 달력), ChecklistDetail(항목), ChecklistEffects
 ├─ ui/common/             DayCell, MonthGrid, MiniMonthPicker(일정 편집·체크리스트 연결이 함께 쓰는 작은 날짜 달력), EventMarks, CalendarLabels(koreanDayLabel), TimeFormat, WheelPicker, GlyphButton, Members, YearPaint
@@ -53,7 +53,7 @@ tandemplanner/
 - **시간 표기는 모든 곳에서 "오후 3:00"**, 시간 없는 일정은 **"하루 종일"**이다. 24시간제와 "오후 3시"는 사용자가 거부했다. 일관성이 이유다.
 - 날짜 표기는 `koreanDayLabel()`("11월 9일 (월)")로 통일한다. 기간은 "11월 16일(월)~20일(금)"처럼 양쪽에 요일을 붙인다.
 - 표시 순서: 여러 날 일정 → 하루 종일 → 시간순.
-- **달력은 작년~올해~내년, 3년을 보여 준다**(이슈 #7). 연 화면 위 `YearSwitcher`("‹ 2026년 ›")로 해를 바꾸고, 월 화면의 ‹ › 는 12월↔1월에서 이웃 해로 넘어간다. 다른 해를 볼 때는 "올해로" 버튼과 뒤로 가기로 올해에 돌아온다.
+- **달력은 작년~올해~내년, 3년을 보여 준다**(이슈 #7). 연 화면 위 `YearSwitcher`("‹ 2026년 ›")로 해를 바꾸고, 월 화면의 ‹ › 는 12월↔1월에서 이웃 해로 넘어간다. 월 제목("12월 ▾")을 누르면 같은 3년 안에서 달을 바로 고른다(이슈 #18). 다른 해를 볼 때는 "올해로" 버튼과 뒤로 가기로 올해에 돌아온다.
   - 보는 해(`shownYear`)는 달력 영역에만 적용된다. 위쪽 "N일 지남", 진행 바, D-day 카드는 **항상 오늘 기준**이다.
   - `YearPaint`는 그리는 해(`year`)를 따로 가진다. "지난 날"은 실제 날짜를 오늘과 비교하고(`isPast`), 칸 채우기는 `fillProgress`가 정한다. 작년은 다 칠하고, 내년은 연하게 둔다. 예전처럼 dayOfYear만 비교하면 내년 칸이 "지난 날"로 칠해진다.
   - 새해 자정에 "올해"를 보고 있었다면 새해로 함께 넘어간다(`rangeYear`와 비교). 다른 해를 보고 있었다면 그 해를 유지하되, 3년 범위 안으로만 맞춘다.

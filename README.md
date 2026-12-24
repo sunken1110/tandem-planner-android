@@ -39,7 +39,7 @@
 - **Seat recovery:** each member keeps a personal recovery code. After reinstalling the app or changing phones, the room code and recovery code bring back the same seat: name, color and own events.
 
 ### Month view and events
-- Tap a month to expand it in place (shared-element transition), and move between months with the arrows. The arrows continue across years (12월 › opens next year's 1월, shown as "2027년 / 1월"), within last year to next year. The "‹ 2026년 · ‹ 11월 ›" bar stays at the top while the rest scrolls.
+- Tap a month to expand it in place (shared-element transition), and move between months with the arrows. The arrows continue across years (12월 › opens next year's 1월, shown as "2027년 / 1월"), within last year to next year. Tapping the month title ("12월 ▾") opens a small popup to pick any year and month of that range directly. The "‹ 2026년 · ‹ 11월 ›" bar stays at the top while the rest scrolls.
 - Saving or moving an event to another day (also in last or next year) opens that day, and so do the D-day card and widget taps.
 - Going back always shrinks into the right card: the year grid keeps its scroll position and scrolls the card into view first.
 - Today's date number sits in a dark, season-toned circle. The selected day has a floating ring in the season's color that glides between cells (a deep ring with a soft glow in light mode, a neon tube in dark mode). Every few seconds a light runs around it while its glow breathes.
@@ -162,7 +162,7 @@ app/src/main/java/io/github/sunken1110/tandemplanner/
     ├─ effects/             # Seasonal particles, intro overlay, haptics, reduce-motion check
     ├─ calendar/            # CalendarScreen: screen state and year↔month switching
     ├─ year/                # Year header (progress, D-day card), year switcher, 12-month grid
-    ├─ month/               # Month view, multi-day bands, event row, selection ring
+    ├─ month/               # Month view, multi-day bands, event row, selection ring, month title popup
     ├─ setup/               # Create / join / recover a shared calendar
     ├─ settings/            # Settings button and dialog (light/dark theme)
     └─ share/               # Member bar and share dialog (room code, recovery code)

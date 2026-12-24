@@ -4,6 +4,7 @@ import io.github.sunken1110.tandemplanner.ui.common.GlyphButton
 import io.github.sunken1110.tandemplanner.ui.year.monthBoundsKey
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.Animatable as ColorAnimatable
 import androidx.compose.animation.core.Animatable
@@ -179,6 +180,9 @@ private fun deepTone(base: Color): Color = lerp(base, Color.Black, 0.45f)
  * @param nameOf  resolves an event's author display name.
  * @param hasPrev / hasNext whether "‹" / "›" can move on (they cross into the
  *        neighboring year within the range the calendar shows).
+ * @param years / onPickMonth the years offered by the popup under the month title,
+ *        and the jump to the month picked there.
+ * @param quickAddFocus changes on every request to focus the quick-add field.
  * @param warmUp  true for the hidden pre-render after launch: the moving light is
  *        shown mid-lap from the start, so its drawing code and GPU shaders get
  *        prepared too (normally the first lap only starts after 2.9 s).
@@ -214,6 +218,9 @@ fun MonthDetail(
     onNext: () -> Unit,
     hasPrev: Boolean = true,
     hasNext: Boolean = true,
+    years: IntRange = yearMonth.year..yearMonth.year,
+    onPickMonth: (YearMonth) -> Unit = {},
+    quickAddFocus: Int = 0,
     warmUp: Boolean = false
 ) {
     val haptics = rememberHaptics()
@@ -414,26 +421,27 @@ fun MonthDetail(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // The button's own text size (Unspecified), as before; read without the "‹".
-            GlyphButton(
-                "‹ ${yearMonth.year}년",
-                "${yearMonth.year}년 달력으로",
-                onClick = { haptics.tap(); onBack() },
-                fontSize = TextUnit.Unspecified
-            )
-            Spacer(Modifier.weight(1f))
+            // Weighted, so it is measured last: with a large system font it is this text
+            // that wraps, and "‹ 11월 ▾ ›" keeps its full size.
+            Box(Modifier.weight(1f)) {
+                GlyphButton(
+                    "‹ ${yearMonth.year}년",
+                    "${yearMonth.year}년 달력으로",
+                    onClick = { haptics.tap(); onBack() },
+                    fontSize = TextUnit.Unspecified
+                )
+            }
             GlyphButton("‹", "이전 달", onClick = { haptics.tap(); onPrev() }, enabled = hasPrev)
-            // Another year's month gets its year above it ("2027년 / 1월"), so moving
-            // past December reads as a new year, not as this year's January.
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (yearMonth.year != paint.today.year) {
-                    Text(
-                        "${yearMonth.year}년",
-                        fontSize = 11.sp,
-                        lineHeight = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text("${yearMonth.monthValue}월", fontSize = 20.sp, fontWeight = FontWeight.Medium)
+            // A new request (e.g. a widget tap) closes the popup, so it can't cover the day
+            // or keep the keyboard from the quick-add field.
+            key(focusToken, quickAddFocus) {
+                MonthTitlePicker(
+                    yearMonth,
+                    today = YearMonth.from(paint.today),
+                    years = years,
+                    canOpen = { animScope?.transition?.targetState != EnterExitState.PostExit },
+                    onPick = onPickMonth
+                )
             }
             GlyphButton("›", "다음 달", onClick = { haptics.tap(); onNext() }, enabled = hasNext)
         }
