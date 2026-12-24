@@ -182,6 +182,7 @@ private fun deepTone(base: Color): Color = lerp(base, Color.Black, 0.45f)
  *        neighboring year within the range the calendar shows).
  * @param years / onPickMonth the years offered by the popup under the month title,
  *        and the jump to the month picked there.
+ * @param quickAddFocus changes on every request to focus the quick-add field.
  * @param warmUp  true for the hidden pre-render after launch: the moving light is
  *        shown mid-lap from the start, so its drawing code and GPU shaders get
  *        prepared too (normally the first lap only starts after 2.9 s).
@@ -219,6 +220,7 @@ fun MonthDetail(
     hasNext: Boolean = true,
     years: IntRange = yearMonth.year..yearMonth.year,
     onPickMonth: (YearMonth) -> Unit = {},
+    quickAddFocus: Int = 0,
     warmUp: Boolean = false
 ) {
     val haptics = rememberHaptics()
@@ -430,8 +432,9 @@ fun MonthDetail(
                 )
             }
             GlyphButton("‹", "이전 달", onClick = { haptics.tap(); onPrev() }, enabled = hasPrev)
-            // A new focus request (e.g. a widget tap) closes the popup, so it can't cover the day.
-            key(focusToken) {
+            // A new request (e.g. a widget tap) closes the popup, so it can't cover the day
+            // or keep the keyboard from the quick-add field.
+            key(focusToken, quickAddFocus) {
                 MonthTitlePicker(
                     yearMonth,
                     today = YearMonth.from(paint.today),

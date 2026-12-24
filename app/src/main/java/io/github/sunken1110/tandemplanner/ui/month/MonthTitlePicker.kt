@@ -79,8 +79,14 @@ private const val MONTHS_PER_ROW = 4
 
 // Year change inside the popup: the year strip and the month board move together.
 private const val YEAR_SLIDE_MS = 350
-/** Distance between two years on the strip; in sp, so a large font can't make them overlap. */
-private val YEAR_STEP = 50.sp
+private val YEAR_FONT_SIZE = 16.sp
+/**
+ * Distance between two years on the strip, in multiples of the scaled font size, so they
+ * never overlap. (A large sp value wouldn't do: Android scales it less than small text.)
+ */
+private const val YEAR_STEP_EM = 2.9f
+/** Above this font scale the side years don't fit next to the arrows and are hidden. */
+private const val SIDE_YEAR_MAX_FONT_SCALE = 1.2f
 private const val SIDE_YEAR_SCALE = 0.72f
 private const val SIDE_YEAR_ALPHA = 0.4f
 
@@ -229,7 +235,10 @@ private fun MonthPickerCard(
                     } else {
                         val side = if (targetState > initialState) 1 else -1
                         val slide = tween<IntOffset>(YEAR_SLIDE_MS, easing = FastOutSlowInEasing)
-                        slideInHorizontally(slide) { it * side } togetherWith slideOutHorizontally(slide) { -it * side }
+                        // The fades keep boards from showing through each other on quick taps.
+                        val fade = tween<Float>(YEAR_SLIDE_MS)
+                        (slideInHorizontally(slide) { it * side } + fadeIn(fade)) togetherWith
+                            (slideOutHorizontally(slide) { -it * side } + fadeOut(fade))
                     }
                 },
                 label = "pickerYear"
@@ -268,6 +277,7 @@ private fun YearStrip(year: Int, years: IntRange, modifier: Modifier = Modifier)
         if (rememberReduceMotion()) snap() else tween(YEAR_SLIDE_MS, easing = FastOutSlowInEasing),
         label = "yearStrip"
     )
+    val sideAlpha = if (LocalDensity.current.fontScale <= SIDE_YEAR_MAX_FONT_SCALE) SIDE_YEAR_ALPHA else 0f
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
@@ -282,7 +292,7 @@ private fun YearStrip(year: Int, years: IntRange, modifier: Modifier = Modifier)
             key(y) {
                 Text(
                     if (y == year) "${y}년" else "$y",
-                    fontSize = 16.sp,
+                    fontSize = YEAR_FONT_SIZE,
                     fontWeight = FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,
@@ -291,12 +301,12 @@ private fun YearStrip(year: Int, years: IntRange, modifier: Modifier = Modifier)
                         val offset = y - position.value
                         val distance = abs(offset)
                         val side = distance.coerceAtMost(1f)
-                        translationX = offset * YEAR_STEP.toPx()
+                        translationX = offset * YEAR_FONT_SIZE.toPx() * YEAR_STEP_EM
                         scaleX = 1f + (SIDE_YEAR_SCALE - 1f) * side
                         scaleY = scaleX
                         // Full in the middle, faint one year away, gone at two.
-                        alpha = if (distance <= 1f) 1f + (SIDE_YEAR_ALPHA - 1f) * distance
-                        else SIDE_YEAR_ALPHA * (2f - distance).coerceAtLeast(0f)
+                        alpha = if (distance <= 1f) 1f + (sideAlpha - 1f) * distance
+                        else sideAlpha * (2f - distance).coerceAtLeast(0f)
                     }
                 )
             }
