@@ -179,6 +179,8 @@ private fun deepTone(base: Color): Color = lerp(base, Color.Black, 0.45f)
  * @param nameOf  resolves an event's author display name.
  * @param hasPrev / hasNext whether "‹" / "›" can move on (they cross into the
  *        neighboring year within the range the calendar shows).
+ * @param years / onPickMonth the years offered by the popup under the month title,
+ *        and the jump to the month picked there.
  * @param warmUp  true for the hidden pre-render after launch: the moving light is
  *        shown mid-lap from the start, so its drawing code and GPU shaders get
  *        prepared too (normally the first lap only starts after 2.9 s).
@@ -214,6 +216,8 @@ fun MonthDetail(
     onNext: () -> Unit,
     hasPrev: Boolean = true,
     hasNext: Boolean = true,
+    years: IntRange = yearMonth.year..yearMonth.year,
+    onPickMonth: (YearMonth) -> Unit = {},
     warmUp: Boolean = false
 ) {
     val haptics = rememberHaptics()
@@ -422,19 +426,7 @@ fun MonthDetail(
             )
             Spacer(Modifier.weight(1f))
             GlyphButton("‹", "이전 달", onClick = { haptics.tap(); onPrev() }, enabled = hasPrev)
-            // Another year's month gets its year above it ("2027년 / 1월"), so moving
-            // past December reads as a new year, not as this year's January.
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                if (yearMonth.year != paint.today.year) {
-                    Text(
-                        "${yearMonth.year}년",
-                        fontSize = 11.sp,
-                        lineHeight = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Text("${yearMonth.monthValue}월", fontSize = 20.sp, fontWeight = FontWeight.Medium)
-            }
+            MonthTitlePicker(yearMonth, today = YearMonth.from(paint.today), years = years, onPick = onPickMonth)
             GlyphButton("›", "다음 달", onClick = { haptics.tap(); onNext() }, enabled = hasNext)
         }
 
