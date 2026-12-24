@@ -73,6 +73,7 @@ private const val MONTHS_PER_ROW = 4
  * [today]'s). Tapping it opens a small popup to jump straight to any month of
  * [years]; back or a tap outside closes the popup without moving.
  *
+ * @param canOpen checked on tap: false while this month is sliding out.
  * @param onPick called with the picked month, never with [yearMonth] itself.
  */
 @Composable
@@ -80,6 +81,7 @@ fun MonthTitlePicker(
     yearMonth: YearMonth,
     today: YearMonth,
     years: IntRange,
+    canOpen: () -> Boolean = { true },
     onPick: (YearMonth) -> Unit
 ) {
     val haptics = rememberHaptics()
@@ -94,12 +96,13 @@ fun MonthTitlePicker(
             modifier = Modifier
                 .clip(RoundedCornerShape(12.dp))
                 .clickable(onClickLabel = "달 고르기", role = Role.Button) {
+                    if (!canOpen()) return@clickable
                     haptics.tap()
                     picker.targetState = true
                 }
                 .semantics { contentDescription = "${yearMonth.year}년 ${yearMonth.monthValue}월" }
                 .heightIn(min = 48.dp)
-                .padding(horizontal = 8.dp)
+                .padding(horizontal = 4.dp)
         ) {
             // Another year's month gets its year above it ("2027년 / 1월"), so moving
             // past December reads as a new year, not as this year's January.
@@ -173,7 +176,9 @@ private fun MonthPickerCard(
     val haptics = rememberHaptics()
     val colors = MaterialTheme.colorScheme
     // Starts at the viewed year each time the popup opens.
-    var year by remember { mutableIntStateOf(current.year) }
+    var pickedYear by remember { mutableIntStateOf(current.year) }
+    // The range moves on at New Year, also while the popup is open.
+    val year = pickedYear.coerceIn(years)
 
     Surface(
         shape = RoundedCornerShape(16.dp),
@@ -188,7 +193,7 @@ private fun MonthPickerCard(
                 .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 12.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                GlyphButton("‹", "이전 해", onClick = { haptics.tap(); year-- }, enabled = year - 1 in years)
+                GlyphButton("‹", "이전 해", onClick = { haptics.tap(); pickedYear = year - 1 }, enabled = year - 1 in years)
                 Text(
                     "${year}년",
                     fontSize = 16.sp,
@@ -199,7 +204,7 @@ private fun MonthPickerCard(
                         .weight(1f)
                         .semantics { liveRegion = LiveRegionMode.Polite }
                 )
-                GlyphButton("›", "다음 해", onClick = { haptics.tap(); year++ }, enabled = year + 1 in years)
+                GlyphButton("›", "다음 해", onClick = { haptics.tap(); pickedYear = year + 1 }, enabled = year + 1 in years)
             }
 
             (1..12).chunked(MONTHS_PER_ROW).forEach { row ->
@@ -218,7 +223,8 @@ private fun MonthPickerCard(
             }
 
             Text(
-                "■ 지금 보는 달 · □ 오늘(${today.monthValue}월)",
+                // On today's own month the outline is replaced by a dot (see MonthCell).
+                "■ 지금 보는 달 · ${if (current == today) "•" else "□"} 오늘(${today.year}년 ${today.monthValue}월)",
                 fontSize = 11.sp,
                 color = colors.onSurfaceVariant,
                 textAlign = TextAlign.Center,

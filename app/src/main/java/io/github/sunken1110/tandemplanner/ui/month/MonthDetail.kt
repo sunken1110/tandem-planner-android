@@ -4,6 +4,7 @@ import io.github.sunken1110.tandemplanner.ui.common.GlyphButton
 import io.github.sunken1110.tandemplanner.ui.year.monthBoundsKey
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.Animatable as ColorAnimatable
 import androidx.compose.animation.core.Animatable
@@ -418,15 +419,27 @@ fun MonthDetail(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // The button's own text size (Unspecified), as before; read without the "‹".
-            GlyphButton(
-                "‹ ${yearMonth.year}년",
-                "${yearMonth.year}년 달력으로",
-                onClick = { haptics.tap(); onBack() },
-                fontSize = TextUnit.Unspecified
-            )
-            Spacer(Modifier.weight(1f))
+            // Weighted, so it is measured last: with a large system font it is this text
+            // that wraps, and "‹ 11월 ▾ ›" keeps its full size.
+            Box(Modifier.weight(1f)) {
+                GlyphButton(
+                    "‹ ${yearMonth.year}년",
+                    "${yearMonth.year}년 달력으로",
+                    onClick = { haptics.tap(); onBack() },
+                    fontSize = TextUnit.Unspecified
+                )
+            }
             GlyphButton("‹", "이전 달", onClick = { haptics.tap(); onPrev() }, enabled = hasPrev)
-            MonthTitlePicker(yearMonth, today = YearMonth.from(paint.today), years = years, onPick = onPickMonth)
+            // A new focus request (e.g. a widget tap) closes the popup, so it can't cover the day.
+            key(focusToken) {
+                MonthTitlePicker(
+                    yearMonth,
+                    today = YearMonth.from(paint.today),
+                    years = years,
+                    canOpen = { animScope?.transition?.targetState != EnterExitState.PostExit },
+                    onPick = onPickMonth
+                )
+            }
             GlyphButton("›", "다음 달", onClick = { haptics.tap(); onNext() }, enabled = hasNext)
         }
 
