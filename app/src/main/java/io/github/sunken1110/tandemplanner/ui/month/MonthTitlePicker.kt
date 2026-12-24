@@ -84,7 +84,7 @@ private val YEAR_FONT_SIZE = 16.sp
  * Distance between two years on the strip, in multiples of the scaled font size, so they
  * never overlap. (A large sp value wouldn't do: Android scales it less than small text.)
  */
-private const val YEAR_STEP_EM = 2.9f
+private const val YEAR_STEP_EM = 3.5f
 /** Above this font scale the side years don't fit next to the arrows and are hidden. */
 private const val SIDE_YEAR_MAX_FONT_SCALE = 1.2f
 private const val SIDE_YEAR_SCALE = 0.72f
@@ -211,7 +211,7 @@ private fun MonthPickerCard(
         // Opaque (a see-through popup would show the calendar behind it).
         color = lerp(colors.surface, colors.primary, if (isSystemInDarkTheme()) 0.14f else 0.07f),
         border = BorderStroke(0.5.dp, colors.primary.copy(alpha = 0.45f)),
-        modifier = Modifier.width(280.dp)
+        modifier = Modifier.width(300.dp)
     ) {
         Column(
             Modifier
