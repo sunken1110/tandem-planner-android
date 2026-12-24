@@ -1,13 +1,19 @@
 package io.github.sunken1110.tandemplanner.ui.month
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -31,6 +37,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,7 +45,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -49,7 +58,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -63,10 +71,18 @@ import io.github.sunken1110.tandemplanner.ui.common.GlyphButton
 import io.github.sunken1110.tandemplanner.ui.effects.rememberHaptics
 import io.github.sunken1110.tandemplanner.ui.effects.rememberReduceMotion
 import java.time.YearMonth
+import kotlin.math.abs
 
 private const val PICKER_IN_MS = 180
 private const val PICKER_OUT_MS = 120
 private const val MONTHS_PER_ROW = 4
+
+// Year change inside the popup: the year strip and the month board move together.
+private const val YEAR_SLIDE_MS = 350
+/** Distance between two years on the strip; in sp, so a large font can't make them overlap. */
+private val YEAR_STEP = 50.sp
+private const val SIDE_YEAR_SCALE = 0.72f
+private const val SIDE_YEAR_ALPHA = 0.4f
 
 /**
  * The month view's title ("12월 ▾", or "2027년 / 1월 ▾" for another year than
@@ -165,7 +181,10 @@ fun MonthTitlePicker(
     }
 }
 
-/** The popup's card: "‹ 2026년 ›" and that year's months, four per row. */
+/**
+ * The popup's card: the year strip between "‹" and "›", and that year's months, four
+ * per row. Changing the year slides both sideways, so it reads as moving to another year.
+ */
 @Composable
 private fun MonthPickerCard(
     current: YearMonth,
@@ -174,6 +193,7 @@ private fun MonthPickerCard(
     onPick: (YearMonth) -> Unit
 ) {
     val haptics = rememberHaptics()
+    val reduceMotion = rememberReduceMotion()
     val colors = MaterialTheme.colorScheme
     // Starts at the viewed year each time the popup opens.
     var pickedYear by remember { mutableIntStateOf(current.year) }
@@ -190,50 +210,96 @@ private fun MonthPickerCard(
         Column(
             Modifier
                 .verticalScroll(rememberScrollState())
-                .padding(start = 10.dp, end = 10.dp, top = 4.dp, bottom = 12.dp)
+                .padding(top = 4.dp, bottom = 10.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 10.dp)
+            ) {
                 GlyphButton("‹", "이전 해", onClick = { haptics.tap(); pickedYear = year - 1 }, enabled = year - 1 in years)
-                Text(
-                    "${year}년",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    // TalkBack reads the new year after "이전 해" / "다음 해".
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { liveRegion = LiveRegionMode.Polite }
-                )
+                YearStrip(year, years, Modifier.weight(1f))
                 GlyphButton("›", "다음 해", onClick = { haptics.tap(); pickedYear = year + 1 }, enabled = year + 1 in years)
             }
 
-            (1..12).chunked(MONTHS_PER_ROW).forEach { row ->
-                Row(Modifier.fillMaxWidth()) {
-                    row.forEach { month ->
-                        val cell = YearMonth.of(year, month)
-                        MonthCell(
-                            month = cell,
-                            isCurrent = cell == current,
-                            isToday = cell == today,
-                            onClick = { onPick(cell) },
-                            modifier = Modifier.weight(1f)
-                        )
+            AnimatedContent(
+                targetState = year,
+                transitionSpec = {
+                    if (reduceMotion) {
+                        fadeIn() togetherWith fadeOut()
+                    } else {
+                        val side = if (targetState > initialState) 1 else -1
+                        val slide = tween<IntOffset>(YEAR_SLIDE_MS, easing = FastOutSlowInEasing)
+                        slideInHorizontally(slide) { it * side } togetherWith slideOutHorizontally(slide) { -it * side }
+                    }
+                },
+                label = "pickerYear"
+            ) { shownYear ->
+                // The side padding is inside the board, so it slides to the card's edges.
+                Column(Modifier.padding(horizontal = 10.dp)) {
+                    (1..12).chunked(MONTHS_PER_ROW).forEach { row ->
+                        Row(Modifier.fillMaxWidth()) {
+                            row.forEach { month ->
+                                val cell = YearMonth.of(shownYear, month)
+                                MonthCell(
+                                    month = cell,
+                                    isCurrent = cell == current,
+                                    isToday = cell == today,
+                                    // The board sliding out still takes taps: ignore them.
+                                    onClick = { if (shownYear == year) onPick(cell) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                     }
                 }
             }
+        }
+    }
+}
 
-            Text(
-                // On today's own month the outline is replaced by a dot (see MonthCell).
-                "■ 지금 보는 달 · ${if (current == today) "•" else "□"} 오늘(${today.year}년 ${today.monthValue}월)",
-                fontSize = 11.sp,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                // The cells already say this to TalkBack.
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp)
-                    .clearAndSetSemantics {}
-            )
+/**
+ * [year] in the middle with its neighbors of [years] small and faint at its sides.
+ * When [year] changes, the whole strip moves over until the new year is in the middle.
+ */
+@Composable
+private fun YearStrip(year: Int, years: IntRange, modifier: Modifier = Modifier) {
+    val position = animateFloatAsState(
+        year.toFloat(),
+        if (rememberReduceMotion()) snap() else tween(YEAR_SLIDE_MS, easing = FastOutSlowInEasing),
+        label = "yearStrip"
+    )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .clipToBounds()
+            // One text for TalkBack, which reads the new year after "이전 해" / "다음 해".
+            .clearAndSetSemantics {
+                contentDescription = "${year}년"
+                liveRegion = LiveRegionMode.Polite
+            }
+    ) {
+        years.forEach { y ->
+            key(y) {
+                Text(
+                    if (y == year) "${y}년" else "$y",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.graphicsLayer {
+                        // In years from the middle; read here, so only the layer updates per frame.
+                        val offset = y - position.value
+                        val distance = abs(offset)
+                        val side = distance.coerceAtMost(1f)
+                        translationX = offset * YEAR_STEP.toPx()
+                        scaleX = 1f + (SIDE_YEAR_SCALE - 1f) * side
+                        scaleY = scaleX
+                        // Full in the middle, faint one year away, gone at two.
+                        alpha = if (distance <= 1f) 1f + (SIDE_YEAR_ALPHA - 1f) * distance
+                        else SIDE_YEAR_ALPHA * (2f - distance).coerceAtLeast(0f)
+                    }
+                )
+            }
         }
     }
 }
