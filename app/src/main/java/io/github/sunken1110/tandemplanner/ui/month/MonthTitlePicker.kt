@@ -18,6 +18,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -41,6 +42,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +51,7 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -223,7 +226,7 @@ private fun MonthPickerCard(
                 modifier = Modifier.padding(horizontal = 10.dp)
             ) {
                 GlyphButton("‹", "이전 해", onClick = { haptics.tap(); pickedYear = year - 1 }, enabled = year - 1 in years)
-                YearStrip(year, years, Modifier.weight(1f))
+                YearStrip(year, years, onYearChange = { haptics.tap(); pickedYear = it }, Modifier.weight(1f))
                 GlyphButton("›", "다음 해", onClick = { haptics.tap(); pickedYear = year + 1 }, enabled = year + 1 in years)
             }
 
@@ -269,9 +272,16 @@ private fun MonthPickerCard(
 /**
  * [year] in the middle with its neighbors of [years] small and faint at its sides.
  * When [year] changes, the whole strip moves over until the new year is in the middle.
+ * Tapping a side year moves to it, like the arrow on that side.
  */
 @Composable
-private fun YearStrip(year: Int, years: IntRange, modifier: Modifier = Modifier) {
+private fun YearStrip(
+    year: Int,
+    years: IntRange,
+    onYearChange: (Int) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val currentOnYearChange by rememberUpdatedState(onYearChange)
     val position = animateFloatAsState(
         year.toFloat(),
         if (rememberReduceMotion()) snap() else tween(YEAR_SLIDE_MS, easing = FastOutSlowInEasing),
@@ -281,7 +291,19 @@ private fun YearStrip(year: Int, years: IntRange, modifier: Modifier = Modifier)
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
+            .heightIn(min = 48.dp)
             .clipToBounds()
+            // Everything beside the middle year counts as the side year, since its text
+            // is small. TalkBack uses the arrows instead.
+            .pointerInput(year, years, sideAlpha) {
+                if (sideAlpha == 0f) return@pointerInput // hidden, so nothing to tap
+                detectTapGestures { tap ->
+                    val fromMiddle = tap.x - size.width / 2f
+                    if (abs(fromMiddle) < YEAR_FONT_SIZE.toPx() * YEAR_STEP_EM / 2) return@detectTapGestures
+                    val tapped = if (fromMiddle < 0) year - 1 else year + 1
+                    if (tapped in years) currentOnYearChange(tapped)
+                }
+            }
             // One text for TalkBack, which reads the new year after "이전 해" / "다음 해".
             .clearAndSetSemantics {
                 contentDescription = "${year}년"
