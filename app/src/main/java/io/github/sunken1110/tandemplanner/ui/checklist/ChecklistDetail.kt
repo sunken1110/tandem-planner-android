@@ -1,6 +1,8 @@
 package io.github.sunken1110.tandemplanner.ui.checklist
 
 import android.os.SystemClock
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
@@ -11,15 +13,19 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +40,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -47,6 +54,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +69,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -91,6 +105,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -103,6 +118,9 @@ import io.github.sunken1110.tandemplanner.ui.common.GlyphButton
 import io.github.sunken1110.tandemplanner.ui.effects.rememberHaptics
 import io.github.sunken1110.tandemplanner.ui.effects.rememberReduceMotion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.abs
@@ -146,6 +164,8 @@ private val ROW_SHAPE = RoundedCornerShape(12.dp)
  * - Tap a row: check / uncheck (the box pops, then the row moves to its section).
  * - Swipe a row sideways: delete, with "되돌리기" for a few seconds.
  * - Long-press an open row, then drag: change the order.
+ * - Long-press any row and let go without moving: edit its text in place. The
+ *   keyboard's done key or tapping elsewhere saves, back cancels.
  * - Rows the other member just changed glow briefly; "민지 보는 중" shows when
  *   they have the same list open.
  * - Checking the last item (on either phone) runs a short celebration.
@@ -178,6 +198,49 @@ internal fun ChecklistDetail(
     // Saved, so turning the phone doesn't open the name for editing again.
     var renaming by rememberSaveable { mutableStateOf(startRenaming) }
     val addFocus = remember { FocusRequester() }
+
+    // ── Editing an item's text ──
+    // Kept here, not in the row, so it survives the row moving between sections
+    // (the other member checks it meanwhile) and turning the phone.
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var editOriginal by rememberSaveable { mutableStateOf("") }
+    var draft by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
+
+    /** Closes the text field. An emptied or unchanged text keeps the item as it is. */
+    fun finishEdit(save: Boolean) {
+        val id = editingId ?: return
+        editingId = null
+        val text = draft.text.trim()
+        // Compared with the text the edit began with: opening and closing the field
+        // must not undo what the other member typed meanwhile.
+        if (!save || text.isEmpty() || text == editOriginal) return
+        val item = checklists.itemsOf(list.id).firstOrNull { it.id == id } ?: return
+        checklists.editItem(item, text)
+    }
+
+    fun startEdit(item: ChecklistItem) {
+        finishEdit(save = true)
+        editOriginal = item.text
+        draft = TextFieldValue(item.text, TextRange(item.text.length))
+        editingId = item.id
+    }
+
+    // The item was deleted on the other phone: nothing left to edit. (Not while the
+    // items are still loading, after Android restarted the app in the background.)
+    val editLost = editingId != null && checklists.itemsLoaded(list.id) && all.none { it.id == editingId }
+    // Or they checked it while checked items are hidden here: its field is gone too.
+    val editHidden = editingId != null && hideDone && all.any { it.id == editingId && it.done }
+    LaunchedEffect(editLost, editHidden) {
+        if (editLost || editHidden) finishEdit(save = editHidden)
+    }
+    // Leaving the list or closing the sheet keeps what was typed, like tapping
+    // elsewhere. Turning the phone only rebuilds the screen: the edit goes on.
+    val activity = LocalActivity.current
+    DisposableEffect(Unit) {
+        onDispose { if (activity?.isChangingConfigurations != true) finishEdit(save = true) }
+    }
+    // Back when no on-screen keyboard is up (see ItemTextField for when one is).
+    BackHandler(enabled = editingId != null) { finishEdit(save = false) }
 
     // ── Celebration when a check (here or on the other phone) finishes the list ──
     // Not when opening a finished list, and not when deleting the last open item.
@@ -229,6 +292,25 @@ internal fun ChecklistDetail(
             dragId = null
             workingIds = emptyList()
         }
+    }
+
+    // Keep the edited row on screen: turning the phone, or the other member checking
+    // the item, can put it outside the visible part, where it has no text field and
+    // the edit would go on unseen. Once it shows, the field takes focus by itself.
+    val edited = all.firstOrNull { it.id == editingId }
+    LaunchedEffect(edited?.id, edited?.done) {
+        val item = edited ?: return@LaunchedEffect
+        withFrameNanos {} // the list has now been laid out with the row's new place
+        val key = if (item.done) doneKey(item.id) else todoKey(item.id)
+        if (listState.layoutInfo.visibleItemsInfo.any { it.key == key }) return@LaunchedEffect
+        val (checked, open) = checklists.itemsOf(list.id).partition { it.done }
+        // Checked rows come after the open ones and the "완료" header.
+        val index = if (item.done) {
+            checked.indexOfFirst { it.id == item.id }.takeIf { it >= 0 }?.let { open.size + 1 + it }
+        } else {
+            open.indexOfFirst { it.id == item.id }.takeIf { it >= 0 }
+        }
+        if (index != null) listState.animateScrollToItem(index)
     }
 
     fun startDrag(item: ChecklistItem) {
@@ -318,7 +400,14 @@ internal fun ChecklistDetail(
         showToast(SheetToast("‘${item.text}’ 삭제했어요", "되돌리기") { checklists.undoDelete(item.id) })
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(
+        Modifier
+            .fillMaxSize()
+            // A tap that nothing else handles ends the edit.
+            .pointerInput(editingId != null) {
+                if (editingId != null) detectTapGestures { finishEdit(save = true) }
+            }
+    ) {
         // ── Header ──
         Row(
             Modifier
@@ -326,14 +415,15 @@ internal fun ChecklistDetail(
                 .padding(start = 4.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            GlyphButton("‹", "뒤로", onClick = { haptics.tap(); onBack() }, fontSize = 22.sp)
+            GlyphButton("‹", "뒤로", onClick = { haptics.tap(); finishEdit(save = true); onBack() }, fontSize = 22.sp)
             if (renaming) {
                 NameField(
                     initial = list.title,
                     onDone = { name ->
                         renaming = false
                         checklists.renameList(list, name)
-                        addFocus.requestFocus()
+                        // Unless the name lost focus to an item being edited.
+                        if (editingId == null) addFocus.requestFocus()
                     },
                     modifier = Modifier.weight(1f)
                 )
@@ -350,7 +440,7 @@ internal fun ChecklistDetail(
             ViewingNow(checklists, calendar, list.id, reduceMotion, Modifier.padding(start = 6.dp))
             Box {
                 var menu by remember { mutableStateOf(false) }
-                GlyphButton("⋮", "더보기", onClick = { haptics.tap(); menu = true })
+                GlyphButton("⋮", "더보기", onClick = { haptics.tap(); finishEdit(save = true); menu = true })
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                     DropdownMenuItem(text = { Text("이름 바꾸기") }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(
@@ -443,6 +533,12 @@ internal fun ChecklistDetail(
                     reorderable = true,
                     dragging = dragging,
                     scope = scope,
+                    editing = item.id == editingId,
+                    draft = { draft },
+                    onDraftChange = { draft = it },
+                    onEdit = { startEdit(item) },
+                    onEditEnd = { save -> if (editingId == item.id) finishEdit(save) },
+                    onTapWhileEditing = if (editingId != null) ({ finishEdit(save = true) }) else null,
                     onToggle = { toggle(item, true) },
                     onDelete = { delete(item) },
                     // Only the moves that can happen: none up for the first, none down for the last.
@@ -480,6 +576,7 @@ internal fun ChecklistDetail(
                         )
                         TextButton(onClick = {
                             haptics.tap()
+                            finishEdit(save = true)
                             checklists.setHidingDone(list.id, !hideDone)
                         }) {
                             Text(if (hideDone) "보이기" else "숨기기", fontSize = 12.sp)
@@ -488,7 +585,7 @@ internal fun ChecklistDetail(
                 }
             }
             if (!hideDone) {
-                items(done, key = { "d:${it.id}" }) { item ->
+                items(done, key = { doneKey(it.id) }) { item ->
                     val by = item.doneBy
                     ChecklistRow(
                         item = item,
@@ -500,6 +597,12 @@ internal fun ChecklistDetail(
                         reorderable = false,
                         dragging = false,
                         scope = scope,
+                        editing = item.id == editingId,
+                        draft = { draft },
+                        onDraftChange = { draft = it },
+                        onEdit = { startEdit(item) },
+                        onEditEnd = { save -> if (editingId == item.id) finishEdit(save) },
+                        onTapWhileEditing = if (editingId != null) ({ finishEdit(save = true) }) else null,
                         onToggle = { toggle(item, false) },
                         onDelete = { delete(item) },
                         onMoveUp = null,
@@ -591,8 +694,94 @@ private fun NameField(initial: String, onDone: (String) -> Unit, modifier: Modif
 /** The name field waits this long for the sheet to finish sliding in. */
 private val NAME_FOCUS_DELAY = 350.milliseconds
 
+/**
+ * An item's text as a text field, focused with the cursor at the end. It wraps
+ * like the text it replaces, but stays one paragraph (no line breaks).
+ *
+ * @param onEnd the edit is over: true = save (the done key, or focus went
+ *        elsewhere), false = cancel (back).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ItemTextField(
+    value: TextFieldValue,
+    onValueChange: (TextFieldValue) -> Unit,
+    onEnd: (save: Boolean) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val focus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var focused by remember { mutableStateOf(false) }
+    val currentEnd by rememberUpdatedState(onEnd)
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+        keyboard?.show()
+    }
+    // Not straight from onFocusChanged: that also fires while the field is being
+    // removed (turning the phone, the row changing sections), when the edit goes on.
+    // This effect is cancelled then.
+    LaunchedEffect(Unit) {
+        snapshotFlow { focused }.dropWhile { !it }.first { !it }
+        currentEnd(true)
+    }
+    // While the keyboard is up, the system uses "back" to hide it and the app never
+    // hears of it. So the keyboard going away under a focused field counts as back.
+    // Not when the whole window lost focus (switching apps hides the keyboard too),
+    // and not for a brief flicker, as when the keyboard moves from field to field.
+    val imeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
+    val window = LocalWindowInfo.current
+    LaunchedEffect(window) {
+        var shown = false
+        snapshotFlow { window.isWindowFocused to imeVisible }.collectLatest { (inFront, visible) ->
+            when {
+                !inFront -> shown = false
+                visible -> {
+                    delay(KEYBOARD_SETTLE)
+                    shown = true
+                }
+                shown -> {
+                    delay(KEYBOARD_SETTLE)
+                    currentEnd(false)
+                }
+            }
+        }
+    }
+    val accent = MaterialTheme.colorScheme.primary
+    BasicTextField(
+        value = value,
+        onValueChange = { new ->
+            // Too long: refused as a whole. Cutting the end off would lose old text
+            // when typing in the middle.
+            if (new.text.length <= MAX_ITEM_TEXT) {
+                onValueChange(if ('\n' in new.text) new.copy(text = new.text.replace('\n', ' ')) else new)
+            }
+        },
+        textStyle = LocalTextStyle.current.copy(fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface),
+        cursorBrush = SolidColor(accent),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+        keyboardActions = KeyboardActions(onDone = { currentEnd(true) }),
+        modifier = modifier
+            .focusRequester(focus)
+            .onFocusChanged { focused = it.isFocused }
+            // Enter on a physical keyboard would add a line break.
+            .onPreviewKeyEvent {
+                val enter = it.key == Key.Enter || it.key == Key.NumPadEnter
+                if (enter && it.type == KeyEventType.KeyDown) currentEnd(true)
+                enter
+            }
+            .drawBehind {
+                val y = size.height + 2.dp.toPx()
+                drawLine(accent, Offset(0f, y), Offset(size.width, y), 1.5.dp.toPx())
+            }
+    )
+}
+
+/** The keyboard must stay shown or hidden this long to count. */
+private val KEYBOARD_SETTLE = 200.milliseconds
+
 private const val TODO_PREFIX = "t:"
 private fun todoKey(id: String) = TODO_PREFIX + id
+private fun doneKey(id: String) = "d:$id"
 
 /** Rows fade in and out (moving between sections) and glide to new places. */
 private fun Modifier.rowAnimation(scope: LazyItemScope): Modifier = with(scope) {
@@ -612,6 +801,11 @@ private fun Modifier.rowAnimation(scope: LazyItemScope): Modifier = with(scope) 
  *        leaves the screen meanwhile (the end of a swipe, which then deletes):
  *        the row's own scope would be cancelled with it. The delayed check write
  *        lives longer still, in [SharedChecklists.setDoneLater].
+ * @param editing the text is a field right now, showing [draft]; the row's own
+ *        gestures are off meanwhile. (A function, so typing redraws only this row.)
+ * @param onEditEnd the edit is over (true = save, false = cancel).
+ * @param onTapWhileEditing set while any row is being edited: a tap on this row
+ *        then only ends that edit, instead of also checking this item.
  * @param onMoveUp / [onMoveDown] TalkBack's way to reorder (null for checked items).
  */
 @Composable
@@ -625,6 +819,12 @@ private fun ChecklistRow(
     reorderable: Boolean,
     dragging: Boolean,
     scope: CoroutineScope,
+    editing: Boolean,
+    draft: () -> TextFieldValue,
+    onDraftChange: (TextFieldValue) -> Unit,
+    onEdit: () -> Unit,
+    onEditEnd: (save: Boolean) -> Unit,
+    onTapWhileEditing: (() -> Unit)?,
     onToggle: () -> Unit,
     onDelete: () -> Unit,
     onMoveUp: (() -> Unit)?,
@@ -671,6 +871,8 @@ private fun ChecklistRow(
     var widthPx by remember { mutableIntStateOf(0) }
 
     val currentTap by rememberUpdatedState(::tap)
+    val currentTapWhileEditing by rememberUpdatedState(onTapWhileEditing)
+    val currentEdit by rememberUpdatedState(onEdit)
     val currentDelete by rememberUpdatedState(onDelete)
     val currentMoveUp by rememberUpdatedState(onMoveUp)
     val currentMoveDown by rememberUpdatedState(onMoveDown)
@@ -678,7 +880,10 @@ private fun ChecklistRow(
     val currentDrag by rememberUpdatedState(onDrag)
     val currentDragEnd by rememberUpdatedState(onDragEnd)
 
-    val lift by animateFloatAsState(if (dragging) 1f else 0f, tween(150), label = "lift")
+    // A checked row can't be moved, but lifts too: letting go now edits it.
+    var held by remember { mutableStateOf(false) }
+    val raised = dragging || held
+    val lift by animateFloatAsState(if (raised) 1f else 0f, tween(150), label = "lift")
     val surface = MaterialTheme.colorScheme.surface
 
     Box(
@@ -714,7 +919,7 @@ private fun ChecklistRow(
                     clip = false
                 }
                 .clip(ROW_SHAPE)
-                .background(surface.copy(alpha = if (dragging) 1f else 0.9f))
+                .background(surface.copy(alpha = if (raised) 1f else 0.9f))
                 .drawBehind {
                     val g = glow.value
                     if (g < 0f) return@drawBehind
@@ -730,14 +935,15 @@ private fun ChecklistRow(
                         )
                     }
                 }
-                .pointerInput(item.id, reorderable) {
+                .pointerInput(item.id, reorderable, editing) {
+                    if (editing) return@pointerInput // touches belong to the text field
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         val kind = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                             awaitGestureKind(down, viewConfiguration.touchSlop)
                         }
                         when (kind) {
-                            GESTURE_TAP -> currentTap()
+                            GESTURE_TAP -> currentTapWhileEditing?.invoke() ?: currentTap()
                             GESTURE_SWIPE -> {
                                 horizontalDrag(down.id) { change ->
                                     swipeX += change.positionChange().x
@@ -751,32 +957,56 @@ private fun ChecklistRow(
                                 }
                             }
                             null -> {
-                                // Long press: pick the row up (open items only).
-                                if (!reorderable) return@awaitEachGesture
+                                // Long press: pick the row up. Let go in place: edit the text.
+                                if (!reorderable) {
+                                    held = true
+                                    haptics.tap()
+                                    val released = try {
+                                        awaitGestureKind(down, viewConfiguration.touchSlop) == GESTURE_TAP
+                                    } finally {
+                                        held = false
+                                    }
+                                    if (released) currentEdit()
+                                    return@awaitEachGesture
+                                }
+                                // Once moved, it stays a drag, even if put back where it was.
+                                var travel = Offset.Zero
+                                var moved = false
                                 currentDragStart()
-                                try {
+                                val released = try {
                                     drag(down.id) { change: PointerInputChange ->
+                                        travel += change.positionChange()
+                                        if (travel.getDistance() > viewConfiguration.touchSlop) moved = true
                                         currentDrag(change.positionChange().y)
                                         change.consume()
                                     }
                                 } finally {
                                     currentDragEnd()
                                 }
+                                // The lift is used up: otherwise the list's own tap handler
+                                // would take it as a tap elsewhere and end the new edit.
+                                currentEvent.changes.forEach { it.consume() }
+                                if (released && !moved) currentEdit()
                             }
                             else -> Unit // a scroll, or someone else took the touch
                         }
                     }
                 }
-                .semantics(mergeDescendants = true) {
+                // While editing, TalkBack should reach the text field, not one merged row.
+                .then(if (editing) Modifier else Modifier.semantics(mergeDescendants = true) {
                     role = Role.Checkbox
                     stateDescription = if (shownDone) "완료" else "미완료"
-                    onClick(label = if (shownDone) "체크 해제" else "체크") { currentTap(); true }
+                    onClick(label = if (shownDone) "체크 해제" else "체크") {
+                        currentTapWhileEditing?.invoke() ?: currentTap()
+                        true
+                    }
                     customActions = buildList {
+                        add(CustomAccessibilityAction("수정") { currentEdit(); true })
                         add(CustomAccessibilityAction("삭제") { currentDelete(); true })
                         currentMoveUp?.let { up -> add(CustomAccessibilityAction("위로 이동") { up(); true }) }
                         currentMoveDown?.let { down -> add(CustomAccessibilityAction("아래로 이동") { down(); true }) }
                     }
-                }
+                })
                 .padding(horizontal = 12.dp, vertical = 11.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -791,20 +1021,36 @@ private fun ChecklistRow(
                     }
             )
             Spacer(Modifier.width(12.dp))
-            Text(
-                item.text,
-                fontSize = 15.sp,
-                color = if (shownDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                textDecoration = if (shownDone) TextDecoration.LineThrough else null,
-                modifier = Modifier.weight(1f)
-            )
-            if (doneByName != null) {
+            if (editing) {
+                ItemTextField(
+                    value = draft(),
+                    onValueChange = onDraftChange,
+                    onEnd = onEditEnd,
+                    modifier = Modifier.weight(1f)
+                )
                 Spacer(Modifier.width(8.dp))
-                Text(doneByName, fontSize = 11.sp, color = checkColor, maxLines = 1)
-            }
-            if (reorderable) {
-                Spacer(Modifier.width(8.dp))
-                Grip(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                Text(
+                    "${draft().text.length}/$MAX_ITEM_TEXT",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            } else {
+                Text(
+                    item.text,
+                    fontSize = 15.sp,
+                    color = if (shownDone) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    textDecoration = if (shownDone) TextDecoration.LineThrough else null,
+                    modifier = Modifier.weight(1f)
+                )
+                if (doneByName != null) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(doneByName, fontSize = 11.sp, color = checkColor, maxLines = 1)
+                }
+                if (reorderable) {
+                    Spacer(Modifier.width(8.dp))
+                    Grip(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f))
+                }
             }
         }
     }

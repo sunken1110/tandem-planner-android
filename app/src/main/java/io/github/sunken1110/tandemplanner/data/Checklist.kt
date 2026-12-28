@@ -156,7 +156,7 @@ sealed interface ChecklistChange {
  *
  * - Both members may change anything; `lastBy` records who did, so each phone
  *   can tell its own changes from the other member's ([changes], [highlights]).
- * - Checking, moving and deleting update the screen at once (optimistically), then
+ * - Checking, editing, moving and deleting update the screen at once (optimistically), then
  *   write; Firestore's offline cache sends the write when a connection is back.
  * - A deleted item first waits a few seconds ([UNDO_WINDOW]) so it can be brought
  *   back with "되돌리기"; only then is it deleted for both.
@@ -345,6 +345,9 @@ class SharedChecklists(private val calendar: SharedCalendar, context: Context) {
     /** A list's items, without ones deleted here and waiting for "되돌리기". */
     fun itemsOf(listId: String): List<ChecklistItem> =
         items[listId].orEmpty().filter { it.id !in pendingDeletes }
+
+    /** Whether the list's items have arrived (an empty list counts too). */
+    fun itemsLoaded(listId: String): Boolean = items[listId] != null
 
     fun progressOf(listId: String): ChecklistProgress = itemsOf(listId).progress()
 
@@ -558,6 +561,18 @@ class SharedChecklists(private val calendar: SharedCalendar, context: Context) {
         itemsOf(code, item.listId).document(item.id).update(
             mapOf("order" to order, "lastBy" to me, "updatedAt" to FieldValue.serverTimestamp())
         ).addOnFailureListener { report("순서를 저장하지 못했어요.") }
+    }
+
+    /** Changes an item's text; its place and check stay. An empty [text] changes nothing. */
+    fun editItem(item: ChecklistItem, text: String) {
+        val code = roomCode ?: return
+        val me = calendar.uid ?: return
+        val value = text.trim().takeWhole(MAX_ITEM_TEXT).ifEmpty { return }
+        if (value == item.text) return
+        patch(item.listId, item.id) { it.copy(text = value, lastBy = me) }
+        itemsOf(code, item.listId).document(item.id).update(
+            mapOf("text" to value, "lastBy" to me, "updatedAt" to FieldValue.serverTimestamp())
+        ).addOnFailureListener { report("항목을 수정하지 못했어요.") }
     }
 
     /** Hides the item now and deletes it for both after [UNDO_WINDOW], unless [undoDelete] comes first. */

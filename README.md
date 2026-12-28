@@ -77,6 +77,7 @@
 - Checks sync live between both phones. Each checked item shows who checked it, and rows the other member just changed glow briefly.
 - "민지 보는 중" appears with a breathing dot while the other member has the same list open.
 - Tap to check (the box pops, then the row moves to the checked section), swipe sideways to delete (with "되돌리기"), long-press and drag to reorder. Checked items can be hidden per list.
+- Long-press an item and let go without moving to edit its text in place. The keyboard's done key or tapping elsewhere saves, back cancels, and an emptied text keeps the old one. The item keeps its place and its check.
 - Unchecking the other member's check offers "되돌리기" too, which gives the check back to them.
 - Checking the last item turns the progress bar green, with a short burst shaped by the season (spring petals, summer light bubbles, autumn leaves, winter snowflakes) and a firm haptic. If the other member finishes a list, you get a message ("민지님이 마지막 항목을 체크했어요 · ‘장보기’ 모두 완료").
 
