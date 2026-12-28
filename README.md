@@ -74,6 +74,7 @@
 - A list opened from an event (or a message) goes back to the calendar, not to all lists.
 - From a list: "일정에 연결" opens a small month calendar with the authors' dots on days with events; tap a day, then one of its events, whose days are painted as a block, and confirm with "연결". Past events can be linked too.
 - Opened from the round button left of the quick-add bar. Its badge counts the lists still to finish (empty lists and lists of events that are over don't count).
+- In the list of checklists, finished ones fold into "끝난 체크리스트 N개" at the bottom. A list linked to an event is finished once the event is over, whatever is checked; any other list once everything is checked. A list just finished shows "✓ 완료" for a moment before it moves down.
 - Checks sync live between both phones. Each checked item shows who checked it, and rows the other member just changed glow briefly.
 - "민지 보는 중" appears with a breathing dot while the other member has the same list open.
 - Tap to check (the box pops, then the row moves to the checked section), swipe sideways to delete (with "되돌리기"), long-press and drag to reorder. Checked items can be hidden per list.
