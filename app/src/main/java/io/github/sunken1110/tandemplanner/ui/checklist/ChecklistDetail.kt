@@ -18,13 +18,14 @@ import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,6 +68,11 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
@@ -105,13 +111,15 @@ import androidx.compose.ui.text.input.TextFieldValue
 import io.github.sunken1110.tandemplanner.data.MAX_LIST_TITLE
 import io.github.sunken1110.tandemplanner.data.SharedCalendar
 import io.github.sunken1110.tandemplanner.data.SharedChecklists
-import io.github.sunken1110.tandemplanner.data.takeWhole
 import io.github.sunken1110.tandemplanner.model.Season
 import io.github.sunken1110.tandemplanner.ui.common.colorOf
 import io.github.sunken1110.tandemplanner.ui.common.GlyphButton
 import io.github.sunken1110.tandemplanner.ui.effects.rememberHaptics
 import io.github.sunken1110.tandemplanner.ui.effects.rememberReduceMotion
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import kotlin.math.abs
@@ -216,10 +224,13 @@ internal fun ChecklistDetail(
         editingId = item.id
     }
 
-    // The item was deleted on the other phone: nothing left to edit.
-    val editLost = editingId != null && all.none { it.id == editingId }
-    LaunchedEffect(editLost) {
-        if (editLost) finishEdit(save = false)
+    // The item was deleted on the other phone: nothing left to edit. (Not while the
+    // items are still loading, after Android restarted the app in the background.)
+    val editLost = editingId != null && checklists.itemsLoaded(list.id) && all.none { it.id == editingId }
+    // Or they checked it while checked items are hidden here: its field is gone too.
+    val editHidden = editingId != null && hideDone && all.any { it.id == editingId && it.done }
+    LaunchedEffect(editLost, editHidden) {
+        if (editLost || editHidden) finishEdit(save = editHidden)
     }
     // Leaving the list or closing the sheet keeps what was typed, like tapping
     // elsewhere. Turning the phone only rebuilds the screen: the edit goes on.
@@ -503,7 +514,7 @@ internal fun ChecklistDetail(
                     dragging = dragging,
                     scope = scope,
                     editing = item.id == editingId,
-                    draft = draft,
+                    draft = { draft },
                     onDraftChange = { draft = it },
                     onEdit = { startEdit(item) },
                     onEditEnd = { save -> if (editingId == item.id) finishEdit(save) },
@@ -567,7 +578,7 @@ internal fun ChecklistDetail(
                         dragging = false,
                         scope = scope,
                         editing = item.id == editingId,
-                        draft = draft,
+                        draft = { draft },
                         onDraftChange = { draft = it },
                         onEdit = { startEdit(item) },
                         onEditEnd = { save -> if (editingId == item.id) finishEdit(save) },
@@ -670,6 +681,7 @@ private val NAME_FOCUS_DELAY = 350.milliseconds
  * @param onEnd the edit is over: true = save (the done key, or focus went
  *        elsewhere), false = cancel (back).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ItemTextField(
     value: TextFieldValue,
@@ -679,31 +691,50 @@ private fun ItemTextField(
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
-    var focusedOnce by remember { mutableStateOf(false) }
+    var focused by remember { mutableStateOf(false) }
     val currentEnd by rememberUpdatedState(onEnd)
     LaunchedEffect(Unit) {
         focus.requestFocus()
         keyboard?.show()
     }
+    // Not straight from onFocusChanged: that also fires while the field is being
+    // removed (turning the phone, the row changing sections), when the edit goes on.
+    // This effect is cancelled then.
+    LaunchedEffect(Unit) {
+        snapshotFlow { focused }.dropWhile { !it }.first { !it }
+        currentEnd(true)
+    }
     // While the keyboard is up, the system uses "back" to hide it and the app never
     // hears of it. So the keyboard going away under a focused field counts as back.
-    // Not when the whole window lost focus (switching apps hides the keyboard too).
-    val ime = WindowInsets.ime
-    val density = LocalDensity.current
+    // Not when the whole window lost focus (switching apps hides the keyboard too),
+    // and not for a brief flicker, as when the keyboard moves from field to field.
+    val imeVisible by rememberUpdatedState(WindowInsets.isImeVisible)
     val window = LocalWindowInfo.current
-    LaunchedEffect(ime, density, window) {
+    LaunchedEffect(window) {
         var shown = false
-        snapshotFlow { ime.getBottom(density) > 0 }.collect { visible ->
-            if (visible) shown = true
-            else if (shown && window.isWindowFocused) currentEnd(false)
+        snapshotFlow { window.isWindowFocused to imeVisible }.collectLatest { (inFront, visible) ->
+            when {
+                !inFront -> shown = false
+                visible -> {
+                    delay(KEYBOARD_SETTLE)
+                    shown = true
+                }
+                shown -> {
+                    delay(KEYBOARD_SETTLE)
+                    currentEnd(false)
+                }
+            }
         }
     }
     val accent = MaterialTheme.colorScheme.primary
     BasicTextField(
         value = value,
         onValueChange = { new ->
-            val text = new.text.replace('\n', ' ').takeWhole(MAX_ITEM_TEXT)
-            onValueChange(if (text == new.text) new else new.copy(text = text))
+            // Too long: refused as a whole. Cutting the end off would lose old text
+            // when typing in the middle.
+            if (new.text.length <= MAX_ITEM_TEXT) {
+                onValueChange(if ('\n' in new.text) new.copy(text = new.text.replace('\n', ' ')) else new)
+            }
         },
         textStyle = LocalTextStyle.current.copy(fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface),
         cursorBrush = SolidColor(accent),
@@ -711,8 +742,12 @@ private fun ItemTextField(
         keyboardActions = KeyboardActions(onDone = { currentEnd(true) }),
         modifier = modifier
             .focusRequester(focus)
-            .onFocusChanged {
-                if (it.isFocused) focusedOnce = true else if (focusedOnce) currentEnd(true)
+            .onFocusChanged { focused = it.isFocused }
+            // Enter on a physical keyboard would add a line break.
+            .onPreviewKeyEvent {
+                val enter = it.key == Key.Enter || it.key == Key.NumPadEnter
+                if (enter && it.type == KeyEventType.KeyDown) currentEnd(true)
+                enter
             }
             .drawBehind {
                 val y = size.height + 2.dp.toPx()
@@ -720,6 +755,9 @@ private fun ItemTextField(
             }
     )
 }
+
+/** The keyboard must stay shown or hidden this long to count. */
+private val KEYBOARD_SETTLE = 200.milliseconds
 
 private const val TODO_PREFIX = "t:"
 private fun todoKey(id: String) = TODO_PREFIX + id
@@ -743,7 +781,7 @@ private fun Modifier.rowAnimation(scope: LazyItemScope): Modifier = with(scope) 
  *        the row's own scope would be cancelled with it. The delayed check write
  *        lives longer still, in [SharedChecklists.setDoneLater].
  * @param editing the text is a field right now, showing [draft]; the row's own
- *        gestures are off meanwhile.
+ *        gestures are off meanwhile. (A function, so typing redraws only this row.)
  * @param onEditEnd the edit is over (true = save, false = cancel).
  * @param onTapWhileEditing set while any row is being edited: a tap on this row
  *        then only ends that edit, instead of also checking this item.
@@ -761,7 +799,7 @@ private fun ChecklistRow(
     dragging: Boolean,
     scope: CoroutineScope,
     editing: Boolean,
-    draft: TextFieldValue,
+    draft: () -> TextFieldValue,
     onDraftChange: (TextFieldValue) -> Unit,
     onEdit: () -> Unit,
     onEditEnd: (save: Boolean) -> Unit,
@@ -924,6 +962,9 @@ private fun ChecklistRow(
                                 } finally {
                                     currentDragEnd()
                                 }
+                                // The lift is used up: otherwise the list's own tap handler
+                                // would take it as a tap elsewhere and end the new edit.
+                                currentEvent.changes.forEach { it.consume() }
                                 if (released && !moved) currentEdit()
                             }
                             else -> Unit // a scroll, or someone else took the touch
@@ -934,7 +975,10 @@ private fun ChecklistRow(
                 .then(if (editing) Modifier else Modifier.semantics(mergeDescendants = true) {
                     role = Role.Checkbox
                     stateDescription = if (shownDone) "완료" else "미완료"
-                    onClick(label = if (shownDone) "체크 해제" else "체크") { currentTap(); true }
+                    onClick(label = if (shownDone) "체크 해제" else "체크") {
+                        currentTapWhileEditing?.invoke() ?: currentTap()
+                        true
+                    }
                     customActions = buildList {
                         add(CustomAccessibilityAction("수정") { currentEdit(); true })
                         add(CustomAccessibilityAction("삭제") { currentDelete(); true })
@@ -958,14 +1002,14 @@ private fun ChecklistRow(
             Spacer(Modifier.width(12.dp))
             if (editing) {
                 ItemTextField(
-                    value = draft,
+                    value = draft(),
                     onValueChange = onDraftChange,
                     onEnd = onEditEnd,
                     modifier = Modifier.weight(1f)
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    "${draft.text.length}/$MAX_ITEM_TEXT",
+                    "${draft().text.length}/$MAX_ITEM_TEXT",
                     fontSize = 11.sp,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1

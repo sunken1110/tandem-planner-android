@@ -346,6 +346,9 @@ class SharedChecklists(private val calendar: SharedCalendar, context: Context) {
     fun itemsOf(listId: String): List<ChecklistItem> =
         items[listId].orEmpty().filter { it.id !in pendingDeletes }
 
+    /** Whether the list's items have arrived (an empty list counts too). */
+    fun itemsLoaded(listId: String): Boolean = items[listId] != null
+
     fun progressOf(listId: String): ChecklistProgress = itemsOf(listId).progress()
 
     /**
