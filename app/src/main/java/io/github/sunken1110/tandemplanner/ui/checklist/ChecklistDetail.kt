@@ -55,6 +55,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -291,6 +292,25 @@ internal fun ChecklistDetail(
             dragId = null
             workingIds = emptyList()
         }
+    }
+
+    // Keep the edited row on screen: turning the phone, or the other member checking
+    // the item, can put it outside the visible part, where it has no text field and
+    // the edit would go on unseen. Once it shows, the field takes focus by itself.
+    val edited = all.firstOrNull { it.id == editingId }
+    LaunchedEffect(edited?.id, edited?.done) {
+        val item = edited ?: return@LaunchedEffect
+        withFrameNanos {} // the list has now been laid out with the row's new place
+        val key = if (item.done) doneKey(item.id) else todoKey(item.id)
+        if (listState.layoutInfo.visibleItemsInfo.any { it.key == key }) return@LaunchedEffect
+        val (checked, open) = checklists.itemsOf(list.id).partition { it.done }
+        // Checked rows come after the open ones and the "완료" header.
+        val index = if (item.done) {
+            checked.indexOfFirst { it.id == item.id }.takeIf { it >= 0 }?.let { open.size + 1 + it }
+        } else {
+            open.indexOfFirst { it.id == item.id }.takeIf { it >= 0 }
+        }
+        if (index != null) listState.animateScrollToItem(index)
     }
 
     fun startDrag(item: ChecklistItem) {
@@ -565,7 +585,7 @@ internal fun ChecklistDetail(
                 }
             }
             if (!hideDone) {
-                items(done, key = { "d:${it.id}" }) { item ->
+                items(done, key = { doneKey(it.id) }) { item ->
                     val by = item.doneBy
                     ChecklistRow(
                         item = item,
@@ -761,6 +781,7 @@ private val KEYBOARD_SETTLE = 200.milliseconds
 
 private const val TODO_PREFIX = "t:"
 private fun todoKey(id: String) = TODO_PREFIX + id
+private fun doneKey(id: String) = "d:$id"
 
 /** Rows fade in and out (moving between sections) and glide to new places. */
 private fun Modifier.rowAnimation(scope: LazyItemScope): Modifier = with(scope) {
