@@ -356,6 +356,9 @@ class SharedChecklists(private val calendar: SharedCalendar, context: Context) {
      * least one unchecked item. Empty lists don't count (nothing to do), nor do
      * lists of events that are over (an old trip's leftovers would keep the badge
      * up forever); those still show in the list of checklists.
+     *
+     * Not the opposite of [finishedLists]: a trip's list with everything packed has
+     * nothing left to check, but stays in use until the trip is over.
      */
     fun openListCount(today: LocalDate): Int {
         val ended = calendar.events.filter { it.lastDate.isBefore(today) }.mapTo(HashSet()) { it.id }
@@ -363,6 +366,21 @@ class SharedChecklists(private val calendar: SharedCalendar, context: Context) {
             val progress = progressOf(list.id)
             progress.total > 0 && !progress.complete && list.eventId !in ended
         }
+    }
+
+    /**
+     * Ids of the lists no longer needed, for the folded part of the list of checklists:
+     * - linked to an event: once its last day is over, whatever is checked (a fully
+     *   packed bag is still looked at, and added to, until the trip).
+     * - on its own (or its event was deleted): once everything is checked. An empty
+     *   list is still to be filled in, so it isn't finished.
+     */
+    fun finishedLists(today: LocalDate): Set<String> {
+        val eventsById = calendar.events.associateBy { it.id }
+        return lists.filter { list ->
+            val event = list.eventId?.let(eventsById::get)
+            event?.lastDate?.isBefore(today) ?: progressOf(list.id).complete
+        }.mapTo(HashSet()) { it.id }
     }
 
     /**

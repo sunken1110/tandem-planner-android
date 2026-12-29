@@ -3,6 +3,7 @@ package io.github.sunken1110.tandemplanner.ui.checklist
 import io.github.sunken1110.tandemplanner.ui.common.koreanDayLabel
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -29,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
@@ -49,6 +51,7 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,6 +73,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -84,6 +88,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.sp
 import io.github.sunken1110.tandemplanner.data.ChecklistChange
 import io.github.sunken1110.tandemplanner.data.ChecklistList
@@ -113,6 +118,9 @@ import kotlin.time.Duration.Companion.milliseconds
  * deleted item's undo window ends, so "되돌리기" never shows when it can't work.
  */
 private val TOAST_VISIBLE = SharedChecklists.UNDO_WINDOW - 500.milliseconds
+
+/** How long a list that was just finished stays in place ("✓ 완료") before it moves down. */
+private val FINISHED_HOLD = 900.milliseconds
 
 /**
  * Keeps the sheet from bobbing when a list inside it is flung against its end.
@@ -196,6 +204,12 @@ fun ChecklistSheet(
         onStopOrDispose { checklists.setViewing(null) }
     }
 
+    // ── All lists: the folded "끝난 체크리스트" part ──
+    // Kept here, since the hub leaves the screen while a list is open: the part stays
+    // open on coming back, and a list finished in between moves where it can be seen.
+    var showFinished by rememberSaveable { mutableStateOf(false) }
+    var settledFinished by remember { mutableStateOf<Set<String>?>(null) }
+
     // ── Messages ──
     var toast by remember { mutableStateOf<SheetToast?>(null) }
     LaunchedEffect(toast?.token) {
@@ -248,6 +262,10 @@ fun ChecklistSheet(
                         calendar = calendar,
                         today = today,
                         season = season,
+                        showFinished = showFinished,
+                        onShowFinishedChange = { showFinished = it },
+                        settledFinished = settledFinished,
+                        onSettledFinishedChange = { settledFinished = it },
                         onOpen = { openId = it },
                         onCreate = { title -> checklists.createList(title)?.let { openId = it } }
                     )
@@ -351,13 +369,24 @@ private fun particle(word: String, afterConsonant: String, afterVowel: String): 
 fun allDoneMessage(name: String, title: String): String =
     "${name}님이 마지막 항목을 체크했어요 · ‘$title’ 모두 완료"
 
-/** All lists, newest first, with a field to start a new one. */
+/**
+ * All lists, with a field to start a new one: the ones in use on top, the finished
+ * ones ([SharedChecklists.finishedLists]) folded under them; newest first in both.
+ *
+ * @param settledFinished the lists shown in the finished part. Follows the real
+ *        ones a moment later, so a list just finished shows "✓ 완료" before it moves.
+ *        Null until the hub is first shown.
+ */
 @Composable
 private fun ChecklistHub(
     checklists: SharedChecklists,
     calendar: SharedCalendar,
     today: LocalDate,
     season: Season,
+    showFinished: Boolean,
+    onShowFinishedChange: (Boolean) -> Unit,
+    settledFinished: Set<String>?,
+    onSettledFinishedChange: (Set<String>) -> Unit,
     onOpen: (String) -> Unit,
     onCreate: (String) -> Unit
 ) {
@@ -365,6 +394,29 @@ private fun ChecklistHub(
     val reduceMotion = rememberReduceMotion()
     // Looked up once, not once per list card.
     val eventsById = calendar.events.associateBy { it.id }
+    val listState = rememberLazyListState()
+
+    val finished by remember(checklists, today) { derivedStateOf { checklists.finishedLists(today) } }
+    LaunchedEffect(finished) {
+        val target = finished
+        var shown = settledFinished ?: target
+        fun settle(next: Set<String>) {
+            // The list keeps its first visible row in place. It would scroll along when
+            // that row moves to the other part, and at the top it would hide a row
+            // coming back above it. Hold the scroll position instead.
+            val first = listState.layoutInfo.visibleItemsInfo.firstOrNull()?.key
+            val atTop = !listState.canScrollBackward
+            if (next != shown && (atTop || (first in shown) != (first in next))) {
+                listState.requestScrollToItem(listState.firstVisibleItemIndex, listState.firstVisibleItemScrollOffset)
+            }
+            shown = next
+            onSettledFinishedChange(next)
+        }
+        // In use again: back up right away. Just finished: down after a moment.
+        settle(shown intersect target)
+        if (shown != target && !reduceMotion) delay(FINISHED_HOLD)
+        settle(target)
+    }
 
     Column(
         Modifier
@@ -401,63 +453,148 @@ private fun ChecklistHub(
                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 12.dp)
             )
         }
-        LazyColumn(Modifier.weight(1f)) {
-            items(lists, key = { it.id }) { list ->
-                val progress = checklists.progressOf(list.id)
-                val event = list.eventId?.let(eventsById::get)
-                Surface(
+        val shownFinished = settledFinished ?: finished
+        val (finishedLists, currentLists) = lists.partition { it.id in shownFinished }
+        LazyColumn(Modifier.weight(1f), state = listState) {
+            fun cards(part: List<ChecklistList>) = items(part, key = { it.id }) { list ->
+                ListCard(
+                    list = list,
+                    event = list.eventId?.let(eventsById::get),
+                    checklists = checklists,
+                    calendar = calendar,
+                    today = today,
+                    season = season,
+                    reduceMotion = reduceMotion,
                     onClick = {
                         haptics.tap()
                         onOpen(list.id)
                     },
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    modifier = Modifier
-                        .animateItem()
-                        .fillMaxWidth()
-                        .padding(vertical = 4.dp)
-                ) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                list.title,
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
-                            ViewingNow(checklists, calendar, list.id, reduceMotion, Modifier.padding(end = 8.dp))
-                            Text(
-                                when {
-                                    progress.complete -> "✓ 완료"
-                                    progress.total == 0 -> "비어 있음"
-                                    else -> "${progress.done}/${progress.total}"
-                                },
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (progress.complete) CompleteGreen else MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        if (event != null) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                linkedEventLabel(event, today),
-                                fontSize = 12.sp,
-                                color = calendar.colorOf(event.authorUid),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        if (progress.total > 0) {
-                            Spacer(Modifier.height(8.dp))
-                            ChecklistProgressBar(progress.fraction, progress.complete, season, 0, height = 4.dp)
-                        }
-                    }
+                    modifier = Modifier.animateItem()
+                )
+            }
+            if (currentLists.isEmpty() && finishedLists.isNotEmpty()) {
+                item(key = "noneCurrent") {
+                    Text(
+                        "진행 중인 리스트가 없어요.",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .animateItem()
+                            .padding(horizontal = 4.dp, vertical = 12.dp)
+                    )
                 }
+            }
+            cards(currentLists)
+            if (finishedLists.isNotEmpty()) {
+                item(key = "finishedHeader") {
+                    FinishedHeader(
+                        count = finishedLists.size,
+                        expanded = showFinished,
+                        onClick = {
+                            haptics.tap()
+                            onShowFinishedChange(!showFinished)
+                        },
+                        modifier = Modifier.animateItem()
+                    )
+                }
+                if (showFinished) cards(finishedLists)
             }
             item(key = "bottom") { Spacer(Modifier.height(16.dp)) }
         }
+    }
+}
+
+/** One list in the hub: its name, progress and linked event. */
+@Composable
+private fun ListCard(
+    list: ChecklistList,
+    event: Event?,
+    checklists: SharedChecklists,
+    calendar: SharedCalendar,
+    today: LocalDate,
+    season: Season,
+    reduceMotion: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val progress = checklists.progressOf(list.id)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surface,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+    ) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    list.title,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                ViewingNow(checklists, calendar, list.id, reduceMotion, Modifier.padding(end = 8.dp))
+                Text(
+                    when {
+                        progress.complete -> "✓ 완료"
+                        progress.total == 0 -> "비어 있음"
+                        else -> "${progress.done}/${progress.total}"
+                    },
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (progress.complete) CompleteGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (event != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    linkedEventLabel(event, today),
+                    fontSize = 12.sp,
+                    color = calendar.colorOf(event.authorUid),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (progress.total > 0) {
+                Spacer(Modifier.height(8.dp))
+                ChecklistProgressBar(progress.fraction, progress.complete, season, 0, height = 4.dp)
+            }
+        }
+    }
+}
+
+/** "끝난 체크리스트 5개 ▸": opens and folds the finished lists under it. */
+@Composable
+private fun FinishedHeader(count: Int, expanded: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val turn by animateFloatAsState(if (expanded) 90f else 0f, label = "finishedArrow")
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { stateDescription = if (expanded) "펼쳐짐" else "접힘" }
+            .heightIn(min = 48.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "끝난 체크리스트 ${count}개",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            "▸",
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier
+                .graphicsLayer { rotationZ = turn }
+                .clearAndSetSemantics {}
+        )
     }
 }
 
